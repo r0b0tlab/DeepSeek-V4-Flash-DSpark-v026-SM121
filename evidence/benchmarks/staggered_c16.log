@@ -1,0 +1,22 @@
+target http://127.0.0.1:8888  N=16  stagger=0.25s
+warmup...
+requests: 16/16 ok, 0 errors
+  req0: ok len=1151 11.2s
+  req1: ok len=1153 11.4s
+  req2: ok len=1144 12.2s
+  req3: ok len=1158 12.4s
+  req4: ok len=1161 12.8s
+  req5: ok len=1079 14.0s
+  req6: ok len=1144 12.7s
+  req7: ok len=1193 13.2s
+  req8: ok len=1179 12.3s
+  req9: ok len=1150 11.9s
+  req10: ok len=1171 12.7s
+  req11: ok len=1169 11.6s
+  req12: ok len=1191 12.6s
+  req13: ok len=1170 12.2s
+  req14: ok len=1179 12.3s
+  req15: ok len=1151 11.5s
+server aggregate gen tok/s over window: 259.1
+draft acceptance (all reqs): 0.633
+VERDICT: PASS (no errors, ragged/staggered works)

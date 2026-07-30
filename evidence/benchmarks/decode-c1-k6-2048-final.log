@@ -1,0 +1,31 @@
+============================================================
+SANITY SUITE (streaming)
+============================================================
+  [math] 2 tok in 0.34s → 391
+  [code] 13 tok in 0.48s → ```python
+reversed_string = string[::-1]
+```
+  [reasoning] 36 tok in 0.74s → Yes, because if all Bloops are Razzies and all Razzies are Lazzies, then the set
+  [factual] 3 tok in 0.27s → Canberra
+  [instruction] 6 tok in 0.29s → Red, orange, yellow
+
+============================================================
+CONCURRENCY RAMP (streaming; measured repeats after warmup)
+============================================================
+  c 1 r1: client 80.581258510632 tok/s | server prompt 1.4558137523893475 tok/s | server decode 80.581258510632 tok/s | scoped decode 81.29571813891862 tok/s | post-TTFT 81.25608427377978 tok/s | 1/1 ok
+  c 1 r2: client 78.41320321106063 tok/s | server prompt 1.4166447845748258 tok/s | server decode 78.41320321106063 tok/s | scoped decode 79.09149652459756 tok/s | post-TTFT 79.05177262639347 tok/s | 1/1 ok
+  c 1 r3: client 78.54715514672709 tok/s | server prompt 1.41906481466255 tok/s | server decode 78.54715514672709 tok/s | scoped decode 79.21505502754076 tok/s | post-TTFT 79.17600982443794 tok/s | 1/1 ok
+  c 1 r4: client 82.07246640501185 tok/s | server prompt 1.482754520012421 tok/s | server decode 82.07246640501185 tok/s | scoped decode 82.78781466385952 tok/s | post-TTFT 82.74937601632485 tok/s | 1/1 ok
+  c 1 r5: client 83.74081275824715 tok/s | server prompt 1.512895542995676 tok/s | server decode 83.74081275824715 tok/s | scoped decode 84.5225334700408 tok/s | post-TTFT 84.4797718480758 tok/s | 1/1 ok
+
+Result saved to: ${HOME}/artifacts/dspark-v026/complete-300k-1ae4826/phase5-short-bench/c1-maximize/decode-c1-k6-2048-final.json
+
+KV Facts:
+  kv_tokens: 370,447
+  max_conc: 327,680 @ 1.13x
+  kv_dtype: nvfp4_ds_mla
+  cache_py_dtype: nvfp4_ds_mla
+  nvfp4_ds_mla: nvfp4_ds_mla
+  native_moe: B12X
+  deepgemm_e8m0: DeepGEMM E8M0
+  nccl_ib: NET/IB

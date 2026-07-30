@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "closed_utc": "2026-07-30T21:56:21.374452+00:00",
+  "verdict": "SHORT_BENCH_PASS",
+  "gates": {
+    "correctness_identical": true,
+    "correctness_acceptance_watch": true,
+    "staggered_c16": true,
+    "concurrent_ladder_100pct": true,
+    "gsm8k_smoke_n50": true,
+    "c1_maximized_beats_floor": true
+  },
+  "c1_client_median": 80.581258510632,
+  "c16_best": 402.0,
+  "image": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6"
+}

@@ -1,0 +1,65 @@
+{
+  "verdict": "LADDER_PASSED",
+  "results": [
+    {
+      "schema_version": 1,
+      "target_tokens": 131072,
+      "http_status": 200,
+      "elapsed_seconds": 1.1601035594940186,
+      "prompt_tokens": 131076,
+      "completion_tokens": 8,
+      "total_tokens": 131084,
+      "finish_reason": "length",
+      "response_text_chars": 32,
+      "response_preview": "```python\nfrom __future__ import",
+      "qualified_rung": true,
+      "error": null,
+      "ended_utc": "2026-07-30T18:14:26+00:00"
+    },
+    {
+      "schema_version": 1,
+      "target_tokens": 196608,
+      "http_status": 200,
+      "elapsed_seconds": 811.3919794559479,
+      "prompt_tokens": 196612,
+      "completion_tokens": 8,
+      "total_tokens": 196620,
+      "finish_reason": "length",
+      "response_text_chars": 32,
+      "response_preview": "```python\nfrom __future__ import",
+      "qualified_rung": true,
+      "error": null,
+      "ended_utc": "2026-07-30T18:28:03+00:00"
+    },
+    {
+      "schema_version": 1,
+      "target_tokens": 262144,
+      "http_status": 200,
+      "elapsed_seconds": 843.1165018081665,
+      "prompt_tokens": 262148,
+      "completion_tokens": 8,
+      "total_tokens": 262156,
+      "finish_reason": "length",
+      "response_text_chars": 32,
+      "response_preview": "```python\nfrom __future__ import",
+      "qualified_rung": true,
+      "error": null,
+      "ended_utc": "2026-07-30T18:42:12+00:00"
+    },
+    {
+      "schema_version": 1,
+      "target_tokens": 300024,
+      "http_status": 200,
+      "elapsed_seconds": 510.7609179019928,
+      "prompt_tokens": 300013,
+      "completion_tokens": 8,
+      "total_tokens": 300021,
+      "finish_reason": "length",
+      "response_text_chars": 32,
+      "response_preview": "```python\nfrom __future__ import",
+      "qualified_rung": true,
+      "error": null,
+      "ended_utc": "2026-07-30T18:50:43+00:00"
+    }
+  ]
+}

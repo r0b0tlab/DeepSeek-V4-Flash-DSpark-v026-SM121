@@ -1,0 +1,13 @@
+{
+  "registry": "ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121",
+  "tags": [
+    "v0.26.0-sm121-optimized",
+    "latest",
+    "2a233e97ae6f0b0708b288326f3b6665918704e6"
+  ],
+  "registry_digest": "sha256:269a1c6ac581f4fb2fe13110d2468159c3ca65c07ffb09b4080549673f625841",
+  "local_image_id": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6",
+  "oci_revision_label": "2a233e97ae6f0b0708b288326f3b6665918704e6",
+  "vllm_package": "0.26.0+dspark.sm121.2",
+  "pull": "docker pull ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121@sha256:269a1c6ac581f4fb2fe13110d2468159c3ca65c07ffb09b4080549673f625841"
+}

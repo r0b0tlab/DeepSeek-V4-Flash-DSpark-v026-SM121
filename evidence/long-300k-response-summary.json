@@ -1,0 +1,13 @@
+{
+  "completion_tokens": 16,
+  "elapsed_seconds": 1643.10577,
+  "ended_utc": "2026-07-30T20:14:06.062494+00:00",
+  "finish_reason": "length",
+  "http_status": 200,
+  "prompt_tokens": 300013,
+  "qualified_response": true,
+  "response_text_chars": 85,
+  "schema_version": 1,
+  "started_utc": "2026-07-30T19:46:42.956724+00:00",
+  "total_tokens": 300029
+}

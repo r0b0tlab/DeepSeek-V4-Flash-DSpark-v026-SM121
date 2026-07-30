@@ -1,0 +1,17 @@
+warmup...
+=== (1) victim ALONE -> reference ===
+reference length: 314 chars
+=== (2) victim WHILE churners start/finish (condense stress) ===
+churn threads: 6; min acceptance: 0.4
+  churn requests fired: 5
+  churn requests fired: 5
+  churn requests fired: 5
+  churn requests fired: 5
+  churn requests fired: 5
+  churn requests fired: 5
+
+victim-under-churn length: 314 chars
+OUTPUT IDENTICAL to reference: True
+acceptance under churn: 0.329  (healthy ~0.6, collapsed if ~0)
+
+VERDICT: FAIL — corruption or acceptance collapse under condense

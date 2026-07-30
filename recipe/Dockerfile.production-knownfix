@@ -1,0 +1,46 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE=dspark-r0b0tlab:production-v026-b12x-c1-eager-6a73a93
+FROM ${BASE_IMAGE}
+
+ARG IMAGE_REVISION=uncommitted
+ARG INTEGRATED_VLLM_COMMIT=unknown
+ARG KNOWNFIX_MANIFEST_SHA256=unknown
+ARG CUMULATIVE_PATCH_SHA256=unknown
+ARG EXPECTED_PARENT_IMAGE_ID=sha256:a58edeb8f09153b37b8660c6a441a89260d921eb64668a24f429023217659af1
+USER root
+
+ADD --checksum=sha256:e99308a3a89fba78918d50886e81072a6c8b0b4199feb02c3903e63713a6525a \
+  https://files.pythonhosted.org/packages/65/32/ff4e28cbed87f99fed63df446ef1986e0617842258a3535eaa2ee92d6226/nvidia_nccl_cu13-2.30.4-py3-none-manylinux_2_18_aarch64.whl \
+  /tmp/nvidia_nccl_cu13-2.30.4-py3-none-manylinux_2_18_aarch64.whl
+RUN python3 -m pip install --no-cache-dir --no-deps --force-reinstall \
+      /tmp/nvidia_nccl_cu13-2.30.4-py3-none-manylinux_2_18_aarch64.whl \
+    && rm -f /tmp/nvidia_nccl_cu13-2.30.4-py3-none-manylinux_2_18_aarch64.whl \
+    && test "$(python3 -c 'import importlib.metadata as m; print(m.version("nvidia-nccl-cu13"))')" = "2.30.4" \
+    && nccl_so="/usr/local/lib/python3.12/dist-packages/nvidia/nccl/lib/libnccl.so.2" \
+    && test -f "$nccl_so" \
+    && test "$(sha256sum "$nccl_so" | awk '{print $1}')" = "0bf24802ae809c796f216ec2a789c74e3dde8d31ac3c27aa068c8ef67e2436dc"
+
+COPY recipe/knownfix-overlay/vllm/ /usr/local/lib/python3.12/dist-packages/vllm/
+COPY recipe/knownfix-manifest.json /opt/r0b0tlab/knownfix-manifest.json
+COPY recipe/patches/vllm-v0.26.0-dspark-sm121.patch /opt/r0b0tlab/vllm-v0.26.0-dspark-sm121-knownfix.patch
+
+RUN test "$(sha256sum /opt/r0b0tlab/knownfix-manifest.json | awk '{print $1}')" = "${KNOWNFIX_MANIFEST_SHA256}" \
+    && test "$(sha256sum /opt/r0b0tlab/vllm-v0.26.0-dspark-sm121-knownfix.patch | awk '{print $1}')" = "${CUMULATIVE_PATCH_SHA256}" \
+    && python3 -m compileall -q /usr/local/lib/python3.12/dist-packages/vllm \
+    && python3 -c 'import importlib.metadata as m, vllm; assert m.version("vllm") == "0.26.0+dspark.sm121.2"; print(vllm.__file__)'
+
+ENV GLM52_DRAFTER_GATE=enforce \
+    GLM52_FINGERPRINT_MODE=off \
+    VLLM_TRITON_MLA_SPARSE=1 \
+    VLLM_USE_BREAKABLE_CUDAGRAPH=1
+
+LABEL org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.r0b0tlab.parent.image.id="${EXPECTED_PARENT_IMAGE_ID}" \
+      io.r0b0tlab.vllm.integrated.commit="${INTEGRATED_VLLM_COMMIT}" \
+      io.r0b0tlab.knownfix.manifest.sha256="${KNOWNFIX_MANIFEST_SHA256}" \
+      io.r0b0tlab.vllm.patch.sha256="${CUMULATIVE_PATCH_SHA256}" \
+      io.r0b0tlab.nccl.version="2.30.4" \
+      io.r0b0tlab.nccl.library.sha256="0bf24802ae809c796f216ec2a789c74e3dde8d31ac3c27aa068c8ef67e2436dc" \
+      io.r0b0tlab.qualification.state="candidate-unmeasured"
+
+ENTRYPOINT ["/usr/local/bin/dspark-entrypoint.sh"]

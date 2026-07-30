@@ -1,0 +1,25 @@
+target http://127.0.0.1:8888  model deepseek-v4-flash-dspark
+warmup...
+warmup done
+=== concurrency 1 ===
+  concurrency=1: per-stream decode [14.5] tok/s | server-agg 62.3 tok/s | acceptance 0.601
+  concurrency=1: per-stream decode [14.4] tok/s | server-agg 69.9 tok/s | acceptance 0.697
+=== concurrency 2 ===
+  concurrency=2: per-stream decode [10.7, 11.0] tok/s | server-agg 100.5 tok/s | acceptance 0.682
+  concurrency=2: per-stream decode [11.2, 11.2] tok/s | server-agg 103.1 tok/s | acceptance 0.665
+=== concurrency 4 ===
+  concurrency=4: per-stream decode [9.1, 9.1, 9.1, 9.1] tok/s | server-agg 167.0 tok/s | acceptance 0.665
+  concurrency=4: per-stream decode [8.6, 8.7, 8.8, 8.7] tok/s | server-agg 155.6 tok/s | acceptance 0.655
+=== concurrency 8 ===
+  concurrency=8: per-stream decode [6.6, 6.6, 6.6, 6.6, 6.6, 6.7, 6.6, 6.6] tok/s | server-agg 231.0 tok/s | acceptance 0.647
+  concurrency=8: per-stream decode [7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1] tok/s | server-agg 262.2 tok/s | acceptance 0.660
+=== concurrency 16 ===
+  concurrency=16: per-stream decode [5.4, 5.3, 5.3, 5.3, 5.3, 5.3, 5.3, 5.3, 5.4, 5.3, 5.3, 5.3, 5.3, 6.0, 5.3, 5.3] tok/s | server-agg 333.7 tok/s | acceptance 0.618
+  concurrency=16: per-stream decode [5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.6, 5.7, 5.6, 5.6, 5.6, 5.6] tok/s | server-agg 402.0 tok/s | acceptance 0.651
+
+=== AGGREGATE tok/s curve (best of 2) ===
+  x1 : 69.9 tok/s agg  (69.9/stream)
+  x2 : 103.1 tok/s agg  (51.6/stream)
+  x4 : 167.0 tok/s agg  (41.7/stream)
+  x8 : 262.2 tok/s agg  (32.8/stream)
+  x16: 402.0 tok/s agg  (25.1/stream)

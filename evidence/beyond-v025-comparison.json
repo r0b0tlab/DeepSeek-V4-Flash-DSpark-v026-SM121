@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "closed_utc": "2026-07-30T21:56:21.375027+00:00",
+  "verdict": "BEATS_V025_ON_C1_AND_C16",
+  "comparison": {
+    "c1_client_median_vs_k6_floor": {
+      "ours": 80.581258510632,
+      "floor": 77.76,
+      "win": true
+    },
+    "c16_agg_best_vs_floor": {
+      "ours": 402.0,
+      "floor": 342.7,
+      "win": true
+    }
+  },
+  "notes": [
+    "Dedicated c1 2048 harness is claim-bearing c1.",
+    "c16 best-of-2 from production concurrent ladder."
+  ]
+}

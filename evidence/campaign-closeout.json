@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "campaign": "complete-300k-1ae4826",
+  "verdict": "COMPLETE",
+  "closed_utc": "2026-07-30T21:56:21.406813+00:00",
+  "optimized_container": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6",
+  "project_commit": "2a233e97ae6f0b0708b288326f3b6665918704e6",
+  "vllm_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+  "gates": {
+    "exact_300k": "QUALIFIED",
+    "short_bench": {
+      "schema_version": 1,
+      "closed_utc": "2026-07-30T21:56:21.374452+00:00",
+      "verdict": "SHORT_BENCH_PASS",
+      "gates": {
+        "correctness_identical": true,
+        "correctness_acceptance_watch": true,
+        "staggered_c16": true,
+        "concurrent_ladder_100pct": true,
+        "gsm8k_smoke_n50": true,
+        "c1_maximized_beats_floor": true
+      },
+      "c1_client_median": 80.581258510632,
+      "c16_best": null,
+      "image": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6"
+    },
+    "publication": {
+      "claims_md": true,
+      "html_report": true,
+      "reproducibility_md": true,
+      "summary_json": true,
+      "r0b0bench_core_subset": "NOT_RUN_THIS_CLOSEOUT",
+      "needle_100k": "IN_PROGRESS_OR_PARTIAL"
+    },
+    "beyond_v025": {
+      "c1_client_median_vs_k6_floor": {
+        "ours": 80.581258510632,
+        "floor": 77.76,
+        "win": true
+      },
+      "c16_agg_best_vs_floor": {
+        "ours": 402.0,
+        "floor": 342.7,
+        "win": true
+      }
+    },
+    "c1_maximized": {
+      "client_tok_s": [
+        80.581258510632,
+        78.41320321106063,
+        78.54715514672709,
+        82.07246640501185,
+        83.74081275824715
+      ],
+      "scoped_decode_tok_s": [
+        81.29571813891862,
+        79.09149652459756,
+        79.21505502754076,
+        82.78781466385952,
+        84.5225334700408
+      ],
+      "client_median": 80.581258510632,
+      "scoped_median": 81.29571813891862,
+      "client_max": 83.74081275824715,
+      "scoped_max": 84.5225334700408,
+      "floor_v025_k5_confirm_median": 72.33,
+      "floor_v025_k6_priority_median": 77.76,
+      "beats_k6_floor": true,
+      "delta_vs_k6_floor": 2.821258510631992
+    }
+  },
+  "artifacts": {
+    "html": "${HOME}/artifacts/dspark-v026/complete-300k-1ae4826/phase6-publication/dsv4-v026-sm121-optimized-report.html",
+    "claims": "${HOME}/artifacts/dspark-v026/complete-300k-1ae4826/phase6-publication/CLAIMS.md",
+    "repro": "${HOME}/artifacts/dspark-v026/complete-300k-1ae4826/phase6-publication/REPRODUCIBILITY.md"
+  },
+  "cleanup_verified": true,
+  "containers_left_running": true
+}

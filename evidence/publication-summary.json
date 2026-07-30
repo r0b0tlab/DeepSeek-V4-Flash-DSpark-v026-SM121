@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "title": "DeepSeek-V4-Flash-DSpark vLLM 0.26.0 SM121 optimized closeout",
+  "closed_utc": "2026-07-30T21:54:21.857174+00:00",
+  "brand": "r0b0tlab",
+  "model": "deepseek-ai/DeepSeek-V4-Flash-DSpark",
+  "model_revision": "913f0657a874f76844e2e91cbe706dbcaceeb6d7",
+  "runtime": {
+    "vllm": "0.26.0+dspark.sm121.2",
+    "image_id": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6",
+    "project_commit": "2a233e97ae6f0b0708b288326f3b6665918704e6",
+    "integrated_vllm_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+    "image_tags": [
+      "dspark-r0b0tlab:production-v026-b12x-knownfix",
+      "dspark-r0b0tlab:production-v026-b12x-optimized"
+    ],
+    "kv_cache_dtype": "nvfp4_ds_mla",
+    "moe_backend": "flashinfer_b12x",
+    "mtp": 6,
+    "max_model_len": 327680,
+    "gpu_memory_utilization": 0.835,
+    "kv_cache_memory_bytes": 15998753178,
+    "profiles": {
+      "production_decode": {
+        "max_num_seqs": 16,
+        "max_num_batched_tokens": 16384
+      },
+      "c1_long_context": {
+        "max_num_seqs": 1,
+        "max_num_batched_tokens": 8192
+      }
+    }
+  },
+  "c1_decode_2048": {
+    "client_tok_s": [
+      80.581258510632,
+      78.41320321106063,
+      78.54715514672709,
+      82.07246640501185,
+      83.74081275824715
+    ],
+    "scoped_decode_tok_s": [
+      81.29571813891862,
+      79.09149652459756,
+      79.21505502754076,
+      82.78781466385952,
+      84.5225334700408
+    ],
+    "client_median": 80.581258510632,
+    "scoped_median": 81.29571813891862,
+    "client_max": 83.74081275824715,
+    "scoped_max": 84.5225334700408,
+    "floor_v025_k5_confirm_median": 72.33,
+    "floor_v025_k6_priority_median": 77.76,
+    "beats_k6_floor": true,
+    "delta_vs_k6_floor": 2.821258510631992
+  },
+  "concurrency_ladder_best_of_2": {
+    "1": 69.9,
+    "2": 103.1,
+    "4": 167.0,
+    "8": 262.2,
+    "16": 402.0
+  },
+  "c16_best": 402.0,
+  "c16_floor_v025": 342.7,
+  "beats_c16_floor": true,
+  "staggered_c16": {
+    "pass": true,
+    "requests": "16/16"
+  },
+  "correctness": {
+    "output_identical": true,
+    "acceptance_under_churn": 0.333,
+    "disposition": "PASS_IDENTICAL_ACCEPTANCE_WATCH",
+    "note": "Matches historical v0.25 publication pattern: byte-identical victim under churn with low aggregate acceptance threshold false-fail."
+  },
+  "gsm8k_smoke_n50": {
+    "accuracy": 1.0,
+    "n": 50,
+    "label": "smoke_not_full_certification"
+  },
+  "long_300k": {
+    "completion_tokens": 16,
+    "elapsed_seconds": 1643.10577,
+    "ended_utc": "2026-07-30T20:14:06.062494+00:00",
+    "finish_reason": "length",
+    "http_status": 200,
+    "prompt_tokens": 300013,
+    "qualified_response": true,
+    "response_text_chars": 85,
+    "schema_version": 1,
+    "started_utc": "2026-07-30T19:46:42.956724+00:00",
+    "total_tokens": 300029
+  },
+  "ladder_verdict": "LADDER_PASSED",
+  "beyond_v025": {
+    "c1_client_median_vs_k6_floor": {
+      "ours": 80.581258510632,
+      "floor": 77.76,
+      "win": true
+    },
+    "c16_agg_best_vs_floor": {
+      "ours": 402.0,
+      "floor": 342.7,
+      "win": true
+    }
+  }
+}
