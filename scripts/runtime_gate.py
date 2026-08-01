@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -246,6 +247,46 @@ def marker_hits(logs: str, markers: tuple[str, ...]) -> dict[str, bool]:
     return {marker: marker.lower() in logs.lower() for marker in markers}
 
 
+CUDA_GRAPH_RUNTIME_RE = re.compile(
+    r"CUDA_GRAPH_RUNTIME "
+    r"requested=(?P<requested>\S+) "
+    r"resolved=(?P<resolved>\S+) "
+    r"mode=(?P<mode>\S+) "
+    r"decode_mode=(?P<decode_mode>\S+) "
+    r"breakable=(?P<breakable>true|false) "
+    r"enforce_eager=(?P<enforce_eager>true|false) "
+    r"strict=(?P<strict>true|false)"
+)
+
+
+def authoritative_cuda_graph_runtime(logs: str) -> dict[str, Any]:
+    """Parse the final worker-execution CUDA-graph resolution marker.
+
+    Parent/API processes log the requested config before backend capability
+    normalization. Worker_TP logs after model/backend initialization are the
+    authoritative execution mode.
+    """
+    matches = [
+        match
+        for line in logs.splitlines()
+        if "Worker_TP" in line
+        for match in [CUDA_GRAPH_RUNTIME_RE.search(line)]
+        if match is not None
+    ]
+    if not matches:
+        raise ValueError("authoritative Worker_TP CUDA_GRAPH_RUNTIME marker missing")
+    values = matches[-1].groupdict()
+    return {
+        "requested": values["requested"],
+        "resolved": values["resolved"],
+        "mode": values["mode"],
+        "decode_mode": values["decode_mode"],
+        "breakable": values["breakable"] == "true",
+        "enforce_eager": values["enforce_eager"] == "true",
+        "strict": values["strict"] == "true",
+    }
+
+
 def rank_identity(
     container: str,
     host: str | None,
@@ -323,7 +364,7 @@ def rank_identity(
         "vllm_version": labels.get("io.r0b0tlab.vllm.package.version"),
         "integrated_vllm_commit": labels.get("io.r0b0tlab.vllm.integrated.commit"),
         "cudagraph_implementation": args.expected_cudagraph_implementation,
-        "cudagraph_mode": args.expected_cudagraph_mode,
+        "cudagraph_mode_expected": args.expected_cudagraph_mode,
         "enforce_eager": False,
         "serialized_compilation_config": expected_config,
         "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
@@ -365,7 +406,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--expected-cudagraph-mode",
-        choices=("FULL", "FULL_AND_PIECEWISE"),
+        choices=("FULL", "FULL_AND_PIECEWISE", "FULL_DECODE_ONLY"),
         default="FULL_AND_PIECEWISE",
     )
     parser.add_argument("--expected-compilation-config", required=True)
@@ -533,7 +574,7 @@ def main() -> int:
             REGULAR_RUNTIME_MARKERS
             if args.expected_cudagraph_implementation == "regular"
             else BREAKABLE_RUNTIME_MARKERS
-        ) + NATIVE_BACKEND_MARKERS + (f"mode={args.expected_cudagraph_mode}",)
+        ) + NATIVE_BACKEND_MARKERS
         forbidden_markers = (
             REGULAR_FORBIDDEN_MARKERS
             if args.expected_cudagraph_implementation == "regular"
@@ -543,12 +584,30 @@ def main() -> int:
         for rank, logs in logs_by_rank.items():
             required = marker_hits(logs, required_markers)
             forbidden = marker_hits(logs, forbidden_markers)
+            resolved_runtime = authoritative_cuda_graph_runtime(logs)
             runtime_evidence[rank] = {
                 "required": required,
                 "forbidden": forbidden,
+                "authoritative_cuda_graph_runtime": resolved_runtime,
                 "log_bytes": len(logs.encode()),
                 "log_sha256": hashlib.sha256(logs.encode()).hexdigest(),
             }
+            if resolved_runtime["mode"] != args.expected_cudagraph_mode:
+                errors.append(
+                    f"{rank} resolved CUDA-graph mode mismatch: expected "
+                    f"{args.expected_cudagraph_mode}, got {resolved_runtime['mode']}"
+                )
+            if resolved_runtime["resolved"] != args.expected_cudagraph_implementation:
+                errors.append(
+                    f"{rank} resolved CUDA-graph implementation mismatch: expected "
+                    f"{args.expected_cudagraph_implementation}, got "
+                    f"{resolved_runtime['resolved']}"
+                )
+            runtime_identity = evidence.get("runtime_identity")
+            if isinstance(runtime_identity, dict):
+                rank_identity_evidence = runtime_identity.get(rank)
+                if isinstance(rank_identity_evidence, dict):
+                    rank_identity_evidence["cudagraph_mode"] = resolved_runtime["mode"]
             for marker, present in required.items():
                 if not present:
                     errors.append(f"{rank} required runtime marker missing: {marker}")

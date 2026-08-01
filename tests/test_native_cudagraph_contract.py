@@ -180,8 +180,28 @@ class NativeCUDAGraphContract(unittest.TestCase):
             self.assertIn(field, self.gate)
 
     def test_runtime_gate_records_and_requires_expected_cudagraph_mode(self) -> None:
-        self.assertIn('"cudagraph_mode": args.expected_cudagraph_mode', self.gate)
-        self.assertIn('f"mode={args.expected_cudagraph_mode}"', self.gate)
+        self.assertIn("authoritative_cuda_graph_runtime", self.gate)
+        self.assertIn('"cudagraph_mode_expected": args.expected_cudagraph_mode', self.gate)
+        self.assertIn('resolved_runtime["mode"] != args.expected_cudagraph_mode', self.gate)
+        self.assertIn('"FULL_DECODE_ONLY"', self.gate)
+
+    def test_runtime_gate_uses_worker_mode_not_later_parent_marker(self) -> None:
+        gate = runpy.run_path(str(ROOT / "scripts/runtime_gate.py"))
+        parse_runtime = gate["authoritative_cuda_graph_runtime"]
+        logs = "\n".join(
+            (
+                "(APIServer pid=1) CUDA_GRAPH_RUNTIME requested=regular "
+                "resolved=regular mode=FULL decode_mode=FULL breakable=false "
+                "enforce_eager=false strict=true",
+                "(Worker_TP0 pid=2) CUDA_GRAPH_RUNTIME requested=regular "
+                "resolved=regular mode=FULL_DECODE_ONLY decode_mode=FULL "
+                "breakable=false enforce_eager=false strict=true",
+                "(EngineCore pid=3) CUDA_GRAPH_RUNTIME requested=regular "
+                "resolved=regular mode=FULL decode_mode=FULL breakable=false "
+                "enforce_eager=false strict=true",
+            )
+        )
+        self.assertEqual(parse_runtime(logs)["mode"], "FULL_DECODE_ONLY")
 
     def test_runtime_gate_quotes_remote_commands(self) -> None:
         self.assertIn("import shlex", self.gate)
