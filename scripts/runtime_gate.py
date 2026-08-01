@@ -238,6 +238,9 @@ def rank_identity(
     legacy_entries = sorted(
         entry for entry in pid_env if entry.startswith("VLLM_USE_BREAKABLE_CUDAGRAPH=")
     )
+    dsv4_multi_stream_entries = sorted(
+        entry for entry in pid_env if entry.startswith("VLLM_DSV4_ENABLE_MULTI_STREAM=")
+    )
     audit_destination = "/opt/r0b0tlab/runtime-manifest.json"
     audit_mounts = [
         mount
@@ -298,6 +301,7 @@ def rank_identity(
         "performance_mode": args.expected_performance_mode,
         "performance_mode_present": performance_present,
         "legacy_selector_pid1_entries": legacy_entries,
+        "dsv4_multi_stream_pid1_entries": dsv4_multi_stream_entries,
         "runtime_audit_manifest_sha256": audit_manifest_sha256,
         "runtime_audit_manifest_read_only": audit_mount_read_only,
         "label_mismatches": mismatched_labels,
@@ -365,6 +369,10 @@ def main() -> int:
                 errors.append(f"{rank} command lacks expected performance mode")
             if identity["legacy_selector_pid1_entries"]:
                 errors.append(f"{rank} PID 1 retains legacy CUDA-graph selector")
+            if identity["dsv4_multi_stream_pid1_entries"] != [
+                "VLLM_DSV4_ENABLE_MULTI_STREAM=0"
+            ]:
+                errors.append(f"{rank} PID 1 does not pin compile-safe DSV4 streams")
             if (
                 identity["runtime_audit_manifest_sha256"]
                 != args.expected_runtime_audit_manifest_sha256

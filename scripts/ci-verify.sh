@@ -67,7 +67,7 @@ for path in "${required_files[@]}"; do
   [[ -f "${path}" ]] || fail "missing required release file: ${path}"
 done
 [[ "$(sha256sum recipe/runtime-manifest.vllm-sm121.3.json | cut -d' ' -f1)" == \
-  "ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd" ]]
+  "c555d3f0fd12ab5afd0335fb8f57cee9eabf90a901e83ac2592dbbd575546fa4" ]]
 
 section "profile invariants"
 python3 - <<'PY'
@@ -90,7 +90,7 @@ required = {
     "EXPECTED_MODEL_REVISION": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
     "EXPECTED_VLLM_VERSION": "0.26.0+dspark.sm121.3",
     "EXPECTED_IMAGE_SOURCE_REVISION": "cdebd26d7de8227b5d19a8775ca1c5fca21ed733",
-    "EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256": "ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd",
+    "EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256": "c555d3f0fd12ab5afd0335fb8f57cee9eabf90a901e83ac2592dbbd575546fa4",
     "KV_CACHE_DTYPE": "nvfp4_ds_mla",
     "MAX_MODEL_LEN": "327680",
     "MAX_NUM_SEQS": "16",
@@ -105,6 +105,7 @@ required = {
     "ENFORCE_EAGER": "0",
     "CUDAGRAPH_IMPLEMENTATION": "regular",
     "CUDAGRAPH_STRICT": "1",
+    "VLLM_DSV4_ENABLE_MULTI_STREAM": "0",
 }
 for key, value in required.items():
     if production.get(key) != value:
@@ -116,8 +117,11 @@ breakable_without.pop("CUDAGRAPH_IMPLEMENTATION")
 if breakable.get("CUDAGRAPH_IMPLEMENTATION") != "breakable" or regular_without != breakable_without:
     raise SystemExit("breakable A/B profile differs from production by more than selector")
 for path in Path("profiles").glob("*.env"):
-    if "VLLM_USE_BREAKABLE_CUDAGRAPH" in path.read_text():
+    text = path.read_text()
+    if "VLLM_USE_BREAKABLE_CUDAGRAPH" in text:
         raise SystemExit(f"legacy selector present in normal profile: {path}")
+    if read(path).get("VLLM_DSV4_ENABLE_MULTI_STREAM") != "0":
+        raise SystemExit(f"compile-safe DSV4 stream policy missing: {path}")
 print("PROFILE_INVARIANTS_PASS")
 PY
 

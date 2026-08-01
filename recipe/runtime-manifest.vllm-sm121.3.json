@@ -30,6 +30,7 @@
     "upstream_evidence": "vllm-project/vllm#41530",
     "use_breakable_cudagraph": false,
     "vllm_disable_compile_cache": true,
+    "vllm_dsv4_enable_multi_stream": false,
     "vllm_use_aot_compile": false
   },
   "capacity_profile_384k": {
@@ -75,7 +76,7 @@
     "status": "local-attributed-open-pr-backport"
   },
   "flashinfer_version": "0.6.14",
-  "integrated_vllm_commit": "2afd08d28fcd6c66d3ab3571aaab4977f2c79193",
+  "integrated_vllm_commit": "7d04f311768b83d2f34d2de38832b381408d41fe",
   "kv_cache_dtype": "nvfp4_ds_mla",
   "long_context_profile": {
     "cudagraph_implementation": "regular",
@@ -88,6 +89,7 @@
     "runtime_lane": "native-v026",
     "status": "candidate-unmeasured",
     "vllm_disable_compile_cache": true,
+    "vllm_dsv4_enable_multi_stream": false,
     "vllm_use_aot_compile": false
   },
   "model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
@@ -116,6 +118,7 @@
     "runtime_lane": "native-v026",
     "use_breakable_cudagraph": false,
     "vllm_disable_compile_cache": true,
+    "vllm_dsv4_enable_multi_stream": false,
     "vllm_use_aot_compile": false
   },
   "qualification_state": "candidate-unmeasured",
@@ -139,7 +142,7 @@
     "ptx_fallback_allowed": false,
     "requested": "12.1a"
   },
-  "vllm_patch_sha256": "1151ecc4f76a4f815e78191e3d72e91d316983fd8cc86c59074212a7cb202c56",
+  "vllm_patch_sha256": "4fd8e150e2731718bbc3677b6e55edf9fb05b4cd57c2569de52b8a3dda4402f8",
   "vllm_tag": "v0.26.0",
   "vllm_version": "0.26.0+dspark.sm121.3"
 }

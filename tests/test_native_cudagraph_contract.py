@@ -170,17 +170,28 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "--expected-runtime-audit-manifest-sha256",
             "optimization_level_present",
             "performance_mode_present",
+            "dsv4_multi_stream_pid1_entries",
             "--expected-optimization-level",
             "--expected-performance-mode",
         ):
             self.assertIn(field, self.gate)
 
     def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
-        expected = "ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd"
+        expected = "c555d3f0fd12ab5afd0335fb8f57cee9eabf90a901e83ac2592dbbd575546fa4"
         manifest = ROOT / "recipe/runtime-manifest.vllm-sm121.3.json"
         self.assertEqual(hashlib.sha256(manifest.read_bytes()).hexdigest(), expected)
         self.assertIn(expected, self.launcher)
         self.assertIn(":/opt/r0b0tlab/runtime-manifest.json:ro", self.launcher)
+
+    def test_dsv4_multi_stream_policy_is_pinned_and_forwarded(self) -> None:
+        for profile in ("production", "breakable-ab"):
+            text = (ROOT / f"profiles/dspark-r0b0tlab-{profile}.env").read_text()
+            self.assertIn("VLLM_DSV4_ENABLE_MULTI_STREAM=0", text)
+        self.assertIn(
+            '-e VLLM_DSV4_ENABLE_MULTI_STREAM="${VLLM_DSV4_ENABLE_MULTI_STREAM}"',
+            self.launcher,
+        )
+        self.assertIn("VLLM_DSV4_ENABLE_MULTI_STREAM=0", self.gate)
 
     def test_image_contract_bumps_local_version_and_selector_label(self) -> None:
         dockerfile = (ROOT / "recipe/Dockerfile.production-knownfix").read_text()

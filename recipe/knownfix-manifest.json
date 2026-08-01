@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 401984,
+    "bytes": 410836,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "1151ecc4f76a4f815e78191e3d72e91d316983fd8cc86c59074212a7cb202c56"
+    "sha256": "4fd8e150e2731718bbc3677b6e55edf9fb05b4cd57c2569de52b8a3dda4402f8"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "2afd08d28fcd6c66d3ab3571aaab4977f2c79193",
+  "integrated_source_commit": "7d04f311768b83d2f34d2de38832b381408d41fe",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -45,15 +45,21 @@
       "status": "M"
     },
     {
+      "bytes": 104651,
+      "path": "vllm/envs.py",
+      "sha256": "33ddf00ecc65b9634c0cfc26e326ec4a7af46fe36b781af2a9fdef74b18457bd",
+      "status": "M"
+    },
+    {
       "bytes": 22456,
       "path": "vllm/model_executor/kernels/mhc/tilelang.py",
       "sha256": "5aee4473646776e3ec1e471304d9214f2ee333a27e809f7e7902716531855049",
       "status": "M"
     },
     {
-      "bytes": 33053,
+      "bytes": 33922,
       "path": "vllm/models/deepseek_v4/attention.py",
-      "sha256": "7df23ba2e804214a1f27b9ad66a50c3aa5031fde62b603f1ebf2ed7758ef6458",
+      "sha256": "12bb821390ceea54f976d46ae4247e0af9eb2eecb6ca7da8bc76e0d32670d64b",
       "status": "M"
     },
     {
@@ -75,21 +81,27 @@
       "status": "M"
     },
     {
-      "bytes": 57215,
+      "bytes": 57065,
       "path": "vllm/models/deepseek_v4/nvidia/model.py",
-      "sha256": "1adc720cbbd6249e2172060f2fbcf391d8d5e0fa2a49ff21f411b428661b85ba",
+      "sha256": "bf8f50b6f5731403518df1dd1f956e80e88bade9e4e5cc69c89b925c3fd84866",
       "status": "M"
     },
     {
-      "bytes": 21064,
+      "bytes": 21111,
       "path": "vllm/models/deepseek_v4/nvidia/mtp.py",
-      "sha256": "2b9153eeac8fceb6470003d87362a8dc37d38c9d09b0b469928f74cb2c87601b",
+      "sha256": "7b4935d54dfe64166644606bfc7e0d2d7ac6707dc3ebc04810bbe6d5da428fac",
       "status": "M"
     },
     {
       "bytes": 3392,
       "path": "vllm/models/deepseek_v4/nvidia/ops/o_proj.py",
       "sha256": "61d08e25c445cdd505e01b71651ff914ac7ed8343fe4c4266f606ab87f528539",
+      "status": "M"
+    },
+    {
+      "bytes": 4679,
+      "path": "vllm/utils/multi_stream_utils.py",
+      "sha256": "9d6b2e7590c2538234c0c3d197eab48cc80aee8dad8d332226ca5ce9533b0e17",
       "status": "M"
     },
     {
@@ -148,6 +160,12 @@
       "bytes": 1835,
       "path": "tests/models/test_deepseek_v4_flashinfer_workspace.py",
       "sha256": "50291d8809339f03ce062571d8a0f56e8c9f97139f0e6c6987963d1eba873e23",
+      "status": "A"
+    },
+    {
+      "bytes": 755,
+      "path": "tests/models/test_deepseek_v4_multi_stream_policy.py",
+      "sha256": "46d8f01d7f6bf7d0c8e42ab9b416c857c0312057fefef5318a5c3ef76bfaf442",
       "status": "A"
     },
     {

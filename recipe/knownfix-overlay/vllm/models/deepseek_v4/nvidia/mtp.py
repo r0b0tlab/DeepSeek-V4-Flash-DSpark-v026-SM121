@@ -39,6 +39,7 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
 from vllm.model_executor.models.deepseek_mtp import SharedHead
 from vllm.model_executor.models.deepseek_v2 import get_spec_layer_idx_from_weight_name
 from vllm.model_executor.models.utils import maybe_prefix
+from vllm.models.deepseek_v4.attention import make_dsv4_aux_stream_list
 from vllm.models.deepseek_v4.common.ops import (
     fused_mtp_input_rmsnorm,
     mtp_shared_head_rmsnorm,
@@ -182,8 +183,8 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
             dtype=torch.int32,
         )
 
-        # Three aux streams shared across all MTP layers, mirroring DeepseekV4Model.
-        aux_stream_list = [torch.cuda.Stream() for _ in range(3)]
+        # Use the same compile-safe overlap policy as the target model.
+        aux_stream_list = make_dsv4_aux_stream_list()
 
         # to map the exact layer index from weights
         self.layers = torch.nn.ModuleDict(

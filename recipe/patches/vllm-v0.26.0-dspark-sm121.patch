@@ -662,6 +662,32 @@ index 0000000000000000000000000000000000000000..cbcbcffc6f13e3e42910ee978646d0c0
 +    assert "self._reserved_workspace()" in compiled_region
 +    assert "self._reserved_decode_lse()" in compiled_region
 \ No newline at end of file
+diff --git a/tests/models/test_deepseek_v4_multi_stream_policy.py b/tests/models/test_deepseek_v4_multi_stream_policy.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac1002e110594dbf90bbbe4d9b954c3f85b715a1
+--- /dev/null
++++ b/tests/models/test_deepseek_v4_multi_stream_policy.py
+@@ -0,0 +1,19 @@
++from unittest.mock import patch
++
++from vllm.models.deepseek_v4.attention import make_dsv4_aux_stream_list
++
++
++def test_dsv4_multi_stream_defaults_to_compile_safe_sequential(monkeypatch):
++    monkeypatch.delenv("VLLM_DSV4_ENABLE_MULTI_STREAM", raising=False)
++    assert make_dsv4_aux_stream_list() is None
++
++
++def test_dsv4_multi_stream_explicit_zero_is_sequential(monkeypatch):
++    monkeypatch.setenv("VLLM_DSV4_ENABLE_MULTI_STREAM", "0")
++    assert make_dsv4_aux_stream_list() is None
++
++
++def test_dsv4_multi_stream_explicit_one_allocates_three_streams(monkeypatch):
++    monkeypatch.setenv("VLLM_DSV4_ENABLE_MULTI_STREAM", "1")
++    with patch("torch.cuda.Stream", side_effect=["s0", "s1", "s2"]):
++        assert make_dsv4_aux_stream_list() == ["s0", "s1", "s2"]
+\ No newline at end of file
 diff --git a/tests/test_config.py b/tests/test_config.py
 index a785297997b19380f3db58e5c85f8f9a960dbfbc..45b3f9c83470bee19175a595eb08f82eeba8e87a 100644
 --- a/tests/test_config.py
@@ -1408,7 +1434,7 @@ index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32
              self.model_config
              and envs.VLLM_BATCH_INVARIANT
 diff --git a/vllm/envs.py b/vllm/envs.py
-index 67d8fa5a2c652c00a2b7c6cdb0819b550606ff5c..b4b9ef9014d09b2e6f3a0e7def58c857752f01ff 100755
+index 67d8fa5a2c652c00a2b7c6cdb0819b550606ff5c..be1c8a93e0d4b2076781da8e9f332a6378336cd9 100755
 --- a/vllm/envs.py
 +++ b/vllm/envs.py
 @@ -185,6 +185,9 @@ if TYPE_CHECKING:
@@ -1421,7 +1447,15 @@ index 67d8fa5a2c652c00a2b7c6cdb0819b550606ff5c..b4b9ef9014d09b2e6f3a0e7def58c857
      VLLM_USE_DEEP_GEMM_TMA_ALIGNED_SCALES: bool = True
      VLLM_DEEP_GEMM_WARMUP: Literal[
          "skip",
-@@ -1476,6 +1479,15 @@ environment_variables: dict[str, Callable[[], Any]] = {
+@@ -270,6 +273,7 @@ if TYPE_CHECKING:
+     VLLM_DISABLE_SHARED_EXPERTS_STREAM: bool = False
+     VLLM_SHARED_EXPERTS_STREAM_TOKEN_THRESHOLD: int = 256
+     VLLM_MULTI_STREAM_GEMM_TOKEN_THRESHOLD: int = 1024
++    VLLM_DSV4_ENABLE_MULTI_STREAM: bool = False
+     VLLM_COMPILE_CACHE_SAVE_FORMAT: Literal["binary", "unpacked"] = "binary"
+     VLLM_USE_V2_MODEL_RUNNER: bool | None = None
+     VLLM_LOG_MODEL_INSPECTION: bool = False
+@@ -1476,6 +1480,15 @@ environment_variables: dict[str, Callable[[], Any]] = {
      "VLLM_TPU_USING_PATHWAYS": lambda: bool(
          "proxy" in os.getenv("JAX_PLATFORMS", "").lower()
      ),
@@ -1437,6 +1471,21 @@ index 67d8fa5a2c652c00a2b7c6cdb0819b550606ff5c..b4b9ef9014d09b2e6f3a0e7def58c857
      # Allow use of DeepGemm kernels for fused moe ops.
      "VLLM_USE_DEEP_GEMM": lambda: bool(int(os.getenv("VLLM_USE_DEEP_GEMM", "1"))),
      # Allow use of DeepGemm specifically for MoE fused ops (overrides only MoE).
+@@ -1909,6 +1922,14 @@ environment_variables: dict[str, Callable[[], Any]] = {
+     "VLLM_MULTI_STREAM_GEMM_TOKEN_THRESHOLD": lambda: int(
+         os.getenv("VLLM_MULTI_STREAM_GEMM_TOKEN_THRESHOLD", "1024")
+     ),
++    # DeepSeek-V4 raw CUDA stream/event overlap is not safe inside a compiled
++    # full graph: Inductor serializes Event indices whose external-object
++    # weakrefs do not survive first execution. Keep the matched production
++    # path sequential until the overlap is exposed through a native custom-op
++    # boundary.
++    "VLLM_DSV4_ENABLE_MULTI_STREAM": lambda: bool(
++        int(os.getenv("VLLM_DSV4_ENABLE_MULTI_STREAM", "0"))
++    ),
+     # Format for saving torch.compile cache artifacts
+     # - "binary": saves as binary file
+     #     Safe for multiple vllm serve processes accessing the same torch compile cache.
 diff --git a/vllm/model_executor/kernels/mhc/tilelang.py b/vllm/model_executor/kernels/mhc/tilelang.py
 index c3c773d07f2f3409a7cdba03b82e81c5ecb5aca4..a4cc916ddcc63cc531f9899499d9fc0f03516c97 100644
 --- a/vllm/model_executor/kernels/mhc/tilelang.py
@@ -3431,7 +3480,7 @@ index 185449cb8ee6fc2c7d3c694c601c4959b0329db5..e57f2a9028376d989ed8db8626f253d8
              sparse_mla_triton_warmup(
                  runner,
 diff --git a/vllm/models/deepseek_v4/attention.py b/vllm/models/deepseek_v4/attention.py
-index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..c85ef6119fb30f0ace0a98fa2d99487ddabcd22b 100644
+index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..f2f03f6e5f9bc910ed2fa99df2ca2a7f5832b33b 100644
 --- a/vllm/models/deepseek_v4/attention.py
 +++ b/vllm/models/deepseek_v4/attention.py
 @@ -46,6 +46,8 @@ from vllm.model_executor.layers.quantization import QuantizationConfig
@@ -3443,7 +3492,30 @@ index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..c85ef6119fb30f0ace0a98fa2d99487d
  from vllm.utils.multi_stream_utils import (
      execute_in_parallel,
      maybe_execute_in_parallel,
-@@ -78,6 +80,15 @@ def _resolve_dsv4_kv_cache_dtype(
+@@ -65,6 +67,22 @@ from vllm.v1.kv_cache_interface import (
+ logger = init_logger(__name__)
+ 
+ 
++def make_dsv4_aux_stream_list() -> list[torch.cuda.Stream] | None:
++    """Create DeepSeek-V4 overlap streams only when explicitly admitted.
++
++    Raw Stream/Event operations cannot currently live in the compiled full
++    graph: Inductor lowers them to external-object indices that may be gone at
++    first execution. Returning ``None`` selects the helper's native sequential
++    path without disabling torch.compile or CUDA graphs.
++    """
++    if not envs.VLLM_DSV4_ENABLE_MULTI_STREAM:
++        logger.info_once(
++            "DeepSeek-V4 multi-stream overlap disabled for compile-safe execution."
++        )
++        return None
++    return [torch.cuda.Stream() for _ in range(3)]
++
++
+ def _resolve_dsv4_kv_cache_dtype(
+     use_fp8_ds_mla_layout: bool,
+     kv_cache_dtype: str,
+@@ -78,6 +96,15 @@ def _resolve_dsv4_kv_cache_dtype(
      page-size specs pick the 576B per-token slot). Plain-row backends store each
      token's KV row in its element dtype: bf16 or per-tensor FP8 E4M3.
      """
@@ -3459,7 +3531,20 @@ index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..c85ef6119fb30f0ace0a98fa2d99487d
      if use_fp8_ds_mla_layout:
          # fp8_ds_mla block format: UE8M0 block-scaled fp8 packed as uint8.
          assert kv_cache_dtype.startswith("fp8"), (
-@@ -611,14 +622,25 @@ class DeepseekV4Attention(nn.Module, AttentionLayerBase, ABC):
+@@ -276,7 +303,11 @@ class DeepseekV4Attention(nn.Module, AttentionLayerBase, ABC):
+         # [0]: GEMM start / post-GEMM event0. [1..3]: GEMM done events;
+         # [1] doubles as post-GEMM event1. Reuse is safe: GEMM fully joins
+         # before post-GEMM starts.
+-        self.ln_events = [torch.cuda.Event() for _ in range(4)]
++        self.ln_events: list[torch.cuda.Event | None] = (
++            [torch.cuda.Event() for _ in range(4)]
++            if aux_stream_list is not None
++            else [None] * 4
++        )
+ 
+         assert cache_config is not None, "DeepseekV4 attention requires cache_config"
+         # ---- Attention / KV-cache setup ----
+@@ -611,14 +642,25 @@ class DeepseekV4Attention(nn.Module, AttentionLayerBase, ABC):
          # alignment; plain bf16 / per-tensor fp8 rows use natural element-size
          # pages.
          uses_fp8_ds_mla_layout = self.kv_cache_dtype == "fp8_ds_mla"
@@ -3487,7 +3572,7 @@ index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..c85ef6119fb30f0ace0a98fa2d99487d
              model_version="deepseek_v4",
              kv_quant_mode=get_kv_quant_mode(self.kv_cache_dtype),
          )
-@@ -691,9 +713,18 @@ class DeepseekV4Indexer(nn.Module):
+@@ -691,9 +733,18 @@ class DeepseekV4Indexer(nn.Module):
          self.q_lora_rank = q_lora_rank  # 1536
          self.compress_ratio = compress_ratio
          self.use_fp4_kv = self.vllm_config.attention_config.use_fp4_indexer_cache
@@ -3507,7 +3592,23 @@ index 5628a6d0d728e2ec4a981d6ed74d11ee48c91dfd..c85ef6119fb30f0ace0a98fa2d99487d
          )
  
          # no tensor parallel, just replicated
-@@ -793,6 +824,8 @@ class DeepseekV4Indexer(nn.Module):
+@@ -765,10 +816,11 @@ class DeepseekV4Indexer(nn.Module):
+ 
+         # None on ROCm — maybe_execute_in_parallel falls back to sequential.
+         self.aux_stream = aux_stream
+-        self.ln_events: list[torch.cuda.Event] = [
+-            torch.cuda.Event(),
+-            torch.cuda.Event(),
+-        ]
++        self.ln_events: list[torch.cuda.Event | None] = (
++            [torch.cuda.Event(), torch.cuda.Event()]
++            if aux_stream is not None
++            else [None, None]
++        )
+ 
+     def forward(
+         self,
+@@ -793,6 +845,8 @@ class DeepseekV4Indexer(nn.Module):
                  self.softmax_scale,
                  self.n_head**-0.5,
                  use_fp4=self.use_fp4_kv,
@@ -4295,7 +4396,7 @@ index 9fa4e1c11b9448efcfaaecdd4021df2ebdc5def2..a3890a438b95294086f3d90217a0ffa6
                  # Gather compressed KV
                  assert attn_metadata is not None
 diff --git a/vllm/models/deepseek_v4/nvidia/model.py b/vllm/models/deepseek_v4/nvidia/model.py
-index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f71d5a1ff 100644
+index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641e1be2fb8 100644
 --- a/vllm/models/deepseek_v4/nvidia/model.py
 +++ b/vllm/models/deepseek_v4/nvidia/model.py
 @@ -9,6 +9,7 @@ import torch
@@ -4321,7 +4422,19 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
  from vllm.model_executor.layers.activation import SiluAndMul, SiluAndMulWithClamp
  from vllm.model_executor.layers.fused_moe import (
      FusedMoE,
-@@ -74,10 +69,16 @@ from vllm.models.deepseek_v4.nvidia.flashmla import DeepseekV4FlashMLAAttention
+@@ -65,7 +60,10 @@ from vllm.model_executor.models.utils import (
+     maybe_prefix,
+ )
+ from vllm.model_executor.utils import set_weight_attrs
+-from vllm.models.deepseek_v4.attention import DeepseekV4Attention
++from vllm.models.deepseek_v4.attention import (
++    DeepseekV4Attention,
++    make_dsv4_aux_stream_list,
++)
+ from vllm.models.deepseek_v4.nvidia.flashinfer_sparse import (
+     DeepseekV4FlashInferMLAAttention,
+     DeepseekV4FlashInferSM120Attention,
+@@ -74,10 +72,16 @@ from vllm.models.deepseek_v4.nvidia.flashmla import DeepseekV4FlashMLAAttention
  from vllm.models.deepseek_v4.nvidia.ops.prepare_megamoe import prepare_megamoe_inputs
  from vllm.platforms import current_platform
  from vllm.sequence import IntermediateTensors
@@ -4338,7 +4451,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
  
  class DeepseekV4MLP(nn.Module):
      def __init__(
-@@ -819,6 +820,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -819,6 +823,7 @@ class DeepseekV4DecoderLayer(nn.Module):
          self.hc_sinkhorn_iters = config.hc_sinkhorn_iters
          self.hc_eps = config.hc_eps
          self.hc_post_alpha = 2.0
@@ -4346,7 +4459,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
          mix_hc = (2 + self.hc_mult) * self.hc_mult
          hc_dim = self.hc_mult * self.hidden_size
          self.hc_attn_fn = nn.Parameter(
-@@ -828,7 +830,6 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -828,7 +833,6 @@ class DeepseekV4DecoderLayer(nn.Module):
              ),
              requires_grad=False,
          )
@@ -4354,7 +4467,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
          self.hc_ffn_fn = nn.Parameter(
              torch.empty(
                  (mix_hc, hc_dim),
-@@ -877,40 +878,23 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -877,40 +881,23 @@ class DeepseekV4DecoderLayer(nn.Module):
          attn_norm_weight = self.attn_norm.weight.data
          attn_norm_eps = self.attn_norm.variance_epsilon
          if residual is None:
@@ -4411,7 +4524,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
                  x,
                  residual,
                  post_mix,
-@@ -927,6 +911,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -927,6 +914,7 @@ class DeepseekV4DecoderLayer(nn.Module):
                  tile_n=1,
                  norm_weight=attn_norm_weight,
                  norm_eps=attn_norm_eps,
@@ -4419,7 +4532,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
              )
  
          # attn_norm is fused into mhc_pre_tilelang / mhc_fused_post_pre above.
-@@ -934,7 +919,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -934,7 +922,7 @@ class DeepseekV4DecoderLayer(nn.Module):
  
          ffn_norm_weight = self.ffn_norm.weight.data
          ffn_norm_eps = self.ffn_norm.variance_epsilon
@@ -4428,7 +4541,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
              x,
              residual,
              post_mix,
-@@ -951,12 +936,14 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -951,12 +939,14 @@ class DeepseekV4DecoderLayer(nn.Module):
              tile_n=1,
              norm_weight=ffn_norm_weight,
              norm_eps=ffn_norm_eps,
@@ -4443,6 +4556,20 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
  class DeepseekV4Model(nn.Module, EagleModelMixin):
      def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
          super().__init__()
+@@ -981,11 +971,8 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+         self.hc_dim = self.hc_mult * config.hidden_size
+         self.rms_norm_eps = config.rms_norm_eps
+ 
+-        # Three aux streams: one per non-default input GEMM in
+-        # DeepseekV4Attention.attn_gemm_parallel_execute
+-        # (compressor kv_score, indexer.weights_proj, indexer.compressor
+-        # kv_score). fused_wqa_wkv stays on the default stream.
+-        aux_stream_list = [torch.cuda.Stream() for _ in range(3)]
++        # Shared policy keeps raw Stream/Event overlap out of compiled graphs.
++        aux_stream_list = make_dsv4_aux_stream_list()
+ 
+         # Reserved topk indices buffer for all Indexer layers to reuse.
+         self.topk_indices_buffer = torch.empty(
 @@ -1089,6 +1076,10 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                  hidden_states = inputs_embeds
              else:
@@ -4509,7 +4636,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..0ac0cbc1cb75c27ffadbeac54c0a550f
  
      def get_expert_mapping(self) -> list[tuple[str, str, int, str]]:
 diff --git a/vllm/models/deepseek_v4/nvidia/mtp.py b/vllm/models/deepseek_v4/nvidia/mtp.py
-index 64715deae99bf67e8112058d52f1d85bafbff3ae..342f506b9fc45ed7ad2890e3f5b1a01d16ecb55a 100644
+index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee50130770 100644
 --- a/vllm/models/deepseek_v4/nvidia/mtp.py
 +++ b/vllm/models/deepseek_v4/nvidia/mtp.py
 @@ -18,16 +18,14 @@ import regex as re
@@ -4531,7 +4658,15 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..342f506b9fc45ed7ad2890e3f5b1a01d
  from vllm.model_executor.layers.fused_moe import (
      fused_moe_make_expert_params_mapping,
  )
-@@ -54,6 +52,9 @@ from .model import (
+@@ -41,6 +39,7 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
+ from vllm.model_executor.models.deepseek_mtp import SharedHead
+ from vllm.model_executor.models.deepseek_v2 import get_spec_layer_idx_from_weight_name
+ from vllm.model_executor.models.utils import maybe_prefix
++from vllm.models.deepseek_v4.attention import make_dsv4_aux_stream_list
+ from vllm.models.deepseek_v4.common.ops import (
+     fused_mtp_input_rmsnorm,
+     mtp_shared_head_rmsnorm,
+@@ -54,6 +53,9 @@ from .model import (
  
  logger = init_logger(__name__)
  
@@ -4541,7 +4676,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..342f506b9fc45ed7ad2890e3f5b1a01d
  # MoE expert scales are fused into per-layer w13/w2 tensors. The exact
  # parameter suffix depends on which FusedMoE method handles the experts:
  # - fp4 experts (Mxfp4MoEMethod) register ``w{1,2,3}_weight_scale``;
-@@ -160,7 +161,7 @@ class DeepSeekV4MultiTokenPredictorLayer(nn.Module):
+@@ -160,7 +162,7 @@ class DeepSeekV4MultiTokenPredictorLayer(nn.Module):
          hidden_states, residual, post_mix, res_mix = self.mtp_block(
              positions=positions, x=hidden_states, input_ids=None
          )
@@ -4550,7 +4685,18 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..342f506b9fc45ed7ad2890e3f5b1a01d
          # Return the flat pre-hc_head residual so it can be re-fed as the
          # next spec step's `previous_hidden_states` when
          # num_speculative_tokens > 1. hc_head is deferred to compute_logits.
-@@ -240,7 +241,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+@@ -181,8 +183,8 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+             dtype=torch.int32,
+         )
+ 
+-        # Three aux streams shared across all MTP layers, mirroring DeepseekV4Model.
+-        aux_stream_list = [torch.cuda.Stream() for _ in range(3)]
++        # Use the same compile-safe overlap policy as the target model.
++        aux_stream_list = make_dsv4_aux_stream_list()
+ 
+         # to map the exact layer index from weights
+         self.layers = torch.nn.ModuleDict(
+@@ -240,7 +242,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
          hidden_states = hidden_states.view(
              -1, mtp_layer.hc_mult, mtp_layer.config.hidden_size
          )
@@ -4559,7 +4705,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..342f506b9fc45ed7ad2890e3f5b1a01d
              hidden_states,
              mtp_layer.hc_head_fn,
              mtp_layer.hc_head_scale,
-@@ -257,6 +258,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+@@ -257,6 +259,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
          return logits
  
  
@@ -4678,6 +4824,61 @@ index 4523d1875ebf643df80d460b37b6d22d6f9be7c0..014290f3eb696923091f45591b9afe3f
              # DeepseekV4 main MLA: 584B per token (448 NoPE + 128 RoPE + 8 fp8 scale).
              # head_size passed in is the semantic head_dim (512).
              return (num_blocks, block_size, 584)
+diff --git a/vllm/utils/multi_stream_utils.py b/vllm/utils/multi_stream_utils.py
+index 2203221c5a149c2f244997a8951e5c8009e86920..fc831650469387206d5b0eafdb12a84807aa4eac 100644
+--- a/vllm/utils/multi_stream_utils.py
++++ b/vllm/utils/multi_stream_utils.py
+@@ -20,8 +20,8 @@ class EventType(Enum):
+ def maybe_execute_in_parallel(
+     fn0: Callable[[], Any],
+     fn1: Callable[[], Any],
+-    event0: torch.cuda.Event,
+-    event1: torch.cuda.Event,
++    event0: torch.cuda.Event | None,
++    event1: torch.cuda.Event | None,
+     aux_stream: torch.cuda.Stream | None = None,
+ ) -> tuple[Any, Any]:
+     """Run two functions potentially in parallel on separate CUDA streams.
+@@ -45,6 +45,7 @@ def maybe_execute_in_parallel(
+         Tuple of (fn0_result, fn1_result).
+     """
+     if aux_stream is not None:
++        assert event0 is not None and event1 is not None
+         event0.record()
+         result0 = fn0()
+         with torch.cuda.stream(aux_stream):
+@@ -61,8 +62,8 @@ def maybe_execute_in_parallel(
+ def execute_in_parallel(
+     default_fn: Callable[[], Any],
+     aux_fns: list[Callable[[], Any] | None],
+-    start_event: torch.cuda.Event,
+-    done_events: list[torch.cuda.Event],
++    start_event: torch.cuda.Event | None,
++    done_events: list[torch.cuda.Event | None],
+     aux_streams: list[torch.cuda.Stream] | None = None,
+     enable: bool = False,
+ ) -> tuple[Any, list[Any]]:
+@@ -106,6 +107,7 @@ def execute_in_parallel(
+     assert len(aux_fns) == len(aux_streams) == len(done_events), (
+         "aux_fns, aux_streams, and done_events must be the same length"
+     )
++    assert start_event is not None
+ 
+     aux_results = [None] * len(aux_fns)
+     pending: list[torch.cuda.Event] = []
+@@ -117,8 +119,10 @@ def execute_in_parallel(
+         with torch.cuda.stream(aux_streams[i]):
+             start_event.wait()
+             aux_results[i] = fn()
+-            done_events[i].record()
+-        pending.append(done_events[i])
++            done_event = done_events[i]
++            assert done_event is not None
++            done_event.record()
++        pending.append(done_event)
+ 
+     default_result = default_fn()
+ 
 diff --git a/vllm/utils/torch_utils.py b/vllm/utils/torch_utils.py
 index 1472024c2b1143d095a294a46dbb309147639f81..097c56786059d3743784b4dd8e2ed80794ffb4db 100644
 --- a/vllm/utils/torch_utils.py

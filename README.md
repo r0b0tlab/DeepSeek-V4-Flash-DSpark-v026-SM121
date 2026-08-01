@@ -12,7 +12,7 @@ Current native runtime contract:
 
 ```text
 vLLM upstream       568afb3a13806beb53bb2e6bd518269357b237c0
-integrated source   2afd08d28fcd6c66d3ab3571aaab4977f2c79193
+integrated source   7d04f311768b83d2f34d2de38832b381408d41fe
 package version     0.26.0+dspark.sm121.3
 model revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
 TP                   2
@@ -64,7 +64,7 @@ scripts/build-knownfix-image.sh
 
 The build script is single-shot: it refuses a dirty tree or existing output tag, verifies deterministic materialization, builds one thin image from exact parent `sha256:f965f823…`, validates labels and RootFS ancestry, then runs GPU capability and runtime audits.
 
-The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `6b9110e8…`; its sole semantic delta is `vllm_version: .2 -> .3`. Both-rank runtime identity checks the mount mode and in-container bytes.
+The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `c555d3f0…`; it also pins the integrated vLLM commit, cumulative patch, and compile-safe multi-stream policy. Both-rank runtime identity checks the mount mode and in-container bytes.
 
 ## Runtime qualification
 
@@ -75,11 +75,11 @@ python3 scripts/runtime_gate.py \
   --worker-host <worker-ip> \
   --expected-image-id sha256:<exact-id> \
   --expected-source-revision <wrapper-sha> \
-  --expected-integrated-vllm-commit 2afd08d28fcd6c66d3ab3571aaab4977f2c79193 \
+  --expected-integrated-vllm-commit 7d04f311768b83d2f34d2de38832b381408d41fe \
   --expected-profile production \
   --expected-cudagraph-implementation regular \
   --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
-  --expected-runtime-audit-manifest-sha256 ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd \
+  --expected-runtime-audit-manifest-sha256 c555d3f0fd12ab5afd0335fb8f57cee9eabf90a901e83ac2592dbbd575546fa4 \
   --output /absolute/path/runtime-gate.json
 ```
 

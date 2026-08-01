@@ -67,6 +67,22 @@ from vllm.v1.kv_cache_interface import (
 logger = init_logger(__name__)
 
 
+def make_dsv4_aux_stream_list() -> list[torch.cuda.Stream] | None:
+    """Create DeepSeek-V4 overlap streams only when explicitly admitted.
+
+    Raw Stream/Event operations cannot currently live in the compiled full
+    graph: Inductor lowers them to external-object indices that may be gone at
+    first execution. Returning ``None`` selects the helper's native sequential
+    path without disabling torch.compile or CUDA graphs.
+    """
+    if not envs.VLLM_DSV4_ENABLE_MULTI_STREAM:
+        logger.info_once(
+            "DeepSeek-V4 multi-stream overlap disabled for compile-safe execution."
+        )
+        return None
+    return [torch.cuda.Stream() for _ in range(3)]
+
+
 def _resolve_dsv4_kv_cache_dtype(
     use_fp8_ds_mla_layout: bool,
     kv_cache_dtype: str,
@@ -287,7 +303,11 @@ class DeepseekV4Attention(nn.Module, AttentionLayerBase, ABC):
         # [0]: GEMM start / post-GEMM event0. [1..3]: GEMM done events;
         # [1] doubles as post-GEMM event1. Reuse is safe: GEMM fully joins
         # before post-GEMM starts.
-        self.ln_events = [torch.cuda.Event() for _ in range(4)]
+        self.ln_events: list[torch.cuda.Event | None] = (
+            [torch.cuda.Event() for _ in range(4)]
+            if aux_stream_list is not None
+            else [None] * 4
+        )
 
         assert cache_config is not None, "DeepseekV4 attention requires cache_config"
         # ---- Attention / KV-cache setup ----
@@ -796,10 +816,11 @@ class DeepseekV4Indexer(nn.Module):
 
         # None on ROCm — maybe_execute_in_parallel falls back to sequential.
         self.aux_stream = aux_stream
-        self.ln_events: list[torch.cuda.Event] = [
-            torch.cuda.Event(),
-            torch.cuda.Event(),
-        ]
+        self.ln_events: list[torch.cuda.Event | None] = (
+            [torch.cuda.Event(), torch.cuda.Event()]
+            if aux_stream is not None
+            else [None, None]
+        )
 
     def forward(
         self,
