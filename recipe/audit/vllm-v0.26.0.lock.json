@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "vllm": {
+    "tag": "v0.26.0",
+    "commit": "568afb3a13806beb53bb2e6bd518269357b237c0",
+    "repository": "https://github.com/vllm-project/vllm.git",
+    "package_version": "0.26.0+dspark.sm121.3"
+  },
+  "port_patch": {
+    "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
+    "sha256": "e446a587f28b185c0f1700ab91df5ce0c12cf1205956bcb509c1c04321ecdf96"
+  },
+  "build": {
+    "platform": "linux/arm64",
+    "cuda_toolkit": "13.0.2",
+    "torch_cuda_arch_list": "12.1a",
+    "max_jobs": 6,
+    "nvcc_threads": 2,
+    "upstream_target": "vllm-openai",
+    "torch": "2.11.0+cu130",
+    "torchvision": "0.26.0+cu130",
+    "flashinfer_python": "0.6.14",
+    "flashinfer_cubin": "0.6.14",
+    "nvidia_cutlass_dsl": "4.6.0"
+  },
+  "b12x": {
+    "repository": "https://github.com/lukealonso/b12x.git",
+    "commit": "7dc6fb8fcc6446ea093537d1657df81985fa5f43",
+    "version": "0.15.3",
+    "source_format": "fp4_e8m0_k32",
+    "mode": "w4a16"
+  },
+  "base_images": {
+    "build": "docker.io/nvidia/cuda@sha256:1c517d4fb96528c8999e14e6e6b16d7e2ff9ae8d194fd788d60fdc88e693e982",
+    "build_linux_arm64": "sha256:bf85cb304bfe9ee637bb1fed21d09afbbe284a5f313773ac80d352537422ea98",
+    "final": "docker.io/nvidia/cuda@sha256:21a04d376f3a29c7cf7773bbe08e8ad45bf6711bd82e05b71cb1cb67004b0921",
+    "final_linux_arm64": "sha256:8594664b0bfa497f0b5d43eeb25cfe21ab25de13698fb2f03323ca4d6983463d"
+  }
+}

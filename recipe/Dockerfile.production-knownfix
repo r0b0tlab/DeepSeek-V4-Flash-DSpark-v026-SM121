@@ -20,6 +20,8 @@ COPY scripts/dspark-native-entrypoint.sh /usr/local/bin/dspark-native-entrypoint
 COPY scripts/preflight_capabilities.py /usr/local/share/dspark/preflight_capabilities.py
 COPY recipe/knownfix-manifest.json /usr/local/share/dspark/knownfix-manifest.json
 COPY recipe/patches/vllm-v0.26.0-dspark-sm121.patch /usr/local/share/dspark/vllm-v0.26.0-dspark-sm121.patch
+COPY recipe/audit/vllm-v0.26.0.lock.json /opt/r0b0tlab/vllm-v0.26.0.lock.json
+COPY recipe/patches/vllm-v0.26.0-dspark-sm121.patch /opt/r0b0tlab/vllm-v0.26.0-dspark-sm121.patch
 
 RUN chmod 0555 /usr/local/bin/dspark-native-entrypoint.sh \
         /usr/local/share/dspark/preflight_capabilities.py \

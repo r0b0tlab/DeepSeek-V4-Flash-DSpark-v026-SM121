@@ -50,6 +50,7 @@ required_files=(
   scripts/update_vllm_local_version.py
   scripts/verify_model_checkpoint.py
   recipe/Dockerfile.production-knownfix
+  recipe/audit/vllm-v0.26.0.lock.json
   recipe/knownfix-manifest.json
   recipe/runtime-manifest.vllm-sm121.3.json
   recipe/patches/vllm-v0.26.0-dspark-sm121.patch
