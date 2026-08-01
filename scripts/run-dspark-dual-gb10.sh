@@ -141,6 +141,10 @@ case "${CUDAGRAPH_IMPLEMENTATION}:${CUDAGRAPH_STRICT}" in
   breakable:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"breakable","cudagraph_strict":false}' ;;
   *) fail "unsupported CUDA graph selector/strictness pair" ;;
 esac
+# Optional exact override for recovery experiments (must remain valid JSON).
+if [[ -n "${DSPARK_COMPILATION_CONFIG_JSON:-}" ]]; then
+  COMPILATION_CONFIG_JSON="${DSPARK_COMPILATION_CONFIG_JSON}"
+fi
 
 V026_SERVER_ARGS="--optimization-level ${OPTIMIZATION_LEVEL} --performance-mode ${PERFORMANCE_MODE} --enable-flashinfer-autotune --jit-monitor-mode ${JIT_MONITOR_MODE}"
 if [[ "${ENFORCE_EAGER}" == "1" ]]; then
