@@ -176,6 +176,10 @@ class NativeCUDAGraphContract(unittest.TestCase):
         ):
             self.assertIn(field, self.gate)
 
+    def test_runtime_gate_quotes_remote_commands(self) -> None:
+        self.assertIn("import shlex", self.gate)
+        self.assertIn('["ssh", host, "--", shlex.join(command)]', self.gate)
+
     def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
         expected = "0de6ba505669cac2b85e15319275d1cfcc9655c50da34022f9c89af40f1d8f06"
         manifest = ROOT / "recipe/runtime-manifest.vllm-sm121.3.json"

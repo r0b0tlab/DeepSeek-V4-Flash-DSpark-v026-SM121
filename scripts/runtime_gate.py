@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,10 @@ def validate_finite(value: Any, path: str = "$") -> None:
 
 
 def run(command: list[str], *, host: str | None = None, timeout: float = 60) -> str:
-    effective = ["ssh", host, *command] if host else command
+    # OpenSSH concatenates arguments after the destination and executes the
+    # result through the remote shell.  Pass one shell-quoted command so Python
+    # snippets containing parentheses/semicolons survive that boundary.
+    effective = ["ssh", host, "--", shlex.join(command)] if host else command
     completed = subprocess.run(
         effective,
         capture_output=True,
@@ -109,7 +113,7 @@ def run(command: list[str], *, host: str | None = None, timeout: float = 60) -> 
 
 def docker_logs(container: str, host: str | None) -> str:
     command = ["docker", "logs", "--tail", "20000", container]
-    effective = ["ssh", host, *command] if host else command
+    effective = ["ssh", host, "--", shlex.join(command)] if host else command
     completed = subprocess.run(
         effective,
         capture_output=True,
