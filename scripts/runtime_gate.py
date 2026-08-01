@@ -323,7 +323,7 @@ def rank_identity(
         "vllm_version": labels.get("io.r0b0tlab.vllm.package.version"),
         "integrated_vllm_commit": labels.get("io.r0b0tlab.vllm.integrated.commit"),
         "cudagraph_implementation": args.expected_cudagraph_implementation,
-        "cudagraph_mode": "FULL_AND_PIECEWISE",
+        "cudagraph_mode": args.expected_cudagraph_mode,
         "enforce_eager": False,
         "serialized_compilation_config": expected_config,
         "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
@@ -362,6 +362,11 @@ def main() -> int:
         "--expected-cudagraph-implementation",
         choices=("regular", "breakable"),
         default="regular",
+    )
+    parser.add_argument(
+        "--expected-cudagraph-mode",
+        choices=("FULL", "FULL_AND_PIECEWISE"),
+        default="FULL_AND_PIECEWISE",
     )
     parser.add_argument("--expected-compilation-config", required=True)
     parser.add_argument("--expected-runtime-audit-manifest-sha256", required=True)
@@ -528,7 +533,7 @@ def main() -> int:
             REGULAR_RUNTIME_MARKERS
             if args.expected_cudagraph_implementation == "regular"
             else BREAKABLE_RUNTIME_MARKERS
-        ) + NATIVE_BACKEND_MARKERS
+        ) + NATIVE_BACKEND_MARKERS + (f"mode={args.expected_cudagraph_mode}",)
         forbidden_markers = (
             REGULAR_FORBIDDEN_MARKERS
             if args.expected_cudagraph_implementation == "regular"

@@ -175,8 +175,13 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "dsv4_multi_stream_pid1_entries",
             "--expected-optimization-level",
             "--expected-performance-mode",
+            "--expected-cudagraph-mode",
         ):
             self.assertIn(field, self.gate)
+
+    def test_runtime_gate_records_and_requires_expected_cudagraph_mode(self) -> None:
+        self.assertIn('"cudagraph_mode": args.expected_cudagraph_mode', self.gate)
+        self.assertIn('f"mode={args.expected_cudagraph_mode}"', self.gate)
 
     def test_runtime_gate_quotes_remote_commands(self) -> None:
         self.assertIn("import shlex", self.gate)
