@@ -37,6 +37,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
         self.assertEqual(self.production["CUDAGRAPH_STRICT"], "1")
         self.assertEqual(self.production["MTP_NUM_TOKENS"], "6")
         self.assertEqual(self.production["VLLM_USE_AOT_COMPILE"], "0")
+        self.assertEqual(self.production["VLLM_DISABLE_COMPILE_CACHE"], "1")
         self.assertNotIn("VLLM_USE_BREAKABLE_CUDAGRAPH", self.production)
 
     def test_breakable_ab_differs_only_by_selector(self) -> None:
@@ -97,6 +98,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
         self.assertIn("cudagraph_strict", self.launcher)
         self.assertIn("--compilation-config '${COMPILATION_CONFIG_JSON}'", self.launcher)
         self.assertIn('-e VLLM_USE_AOT_COMPILE="${VLLM_USE_AOT_COMPILE}"', self.launcher)
+        self.assertIn('-e VLLM_DISABLE_COMPILE_CACHE="${VLLM_DISABLE_COMPILE_CACHE}"', self.launcher)
         self.assertNotRegex(
             self.launcher,
             r"-e\s+VLLM_USE_BREAKABLE_CUDAGRAPH|BREAKABLE_CUDAGRAPH=",
