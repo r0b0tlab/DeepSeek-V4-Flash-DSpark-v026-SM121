@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import runpy
 import unittest
 from pathlib import Path
 
@@ -180,6 +181,43 @@ class NativeCUDAGraphContract(unittest.TestCase):
     def test_runtime_gate_quotes_remote_commands(self) -> None:
         self.assertIn("import shlex", self.gate)
         self.assertIn('["ssh", host, "--", shlex.join(command)]', self.gate)
+
+    def test_runtime_gate_compares_compilation_json_semantically(self) -> None:
+        gate = runpy.run_path(str(ROOT / "scripts/runtime_gate.py"))
+        command_has_json_option = gate["command_has_json_option"]
+        expected = {
+            "cudagraph_implementation": "regular",
+            "cudagraph_strict": True,
+            "cudagraph_copy_inputs": True,
+        }
+        reordered = (
+            "serve --compilation-config "
+            "'{\"cudagraph_strict\":true,"
+            "\"cudagraph_copy_inputs\":true,"
+            "\"cudagraph_implementation\":\"regular\"}'"
+        )
+        self.assertTrue(
+            command_has_json_option(
+                reordered, "--compilation-config", expected
+            )
+        )
+        self.assertFalse(
+            command_has_json_option("serve", "--compilation-config", expected)
+        )
+        self.assertFalse(
+            command_has_json_option(
+                "serve --compilation-config '{bad json}'",
+                "--compilation-config",
+                expected,
+            )
+        )
+        self.assertFalse(
+            command_has_json_option(
+                f"{reordered} --compilation-config '{{\"x\":1}}'",
+                "--compilation-config",
+                expected,
+            )
+        )
 
     def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
         expected = "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140"

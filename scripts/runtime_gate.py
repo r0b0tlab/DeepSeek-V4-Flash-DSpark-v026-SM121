@@ -82,6 +82,30 @@ def strict_loads(text: str) -> Any:
     )
 
 
+def command_has_json_option(
+    command: str, option: str, expected_value: Any
+) -> bool:
+    """Match one shell option by parsed JSON value, independent of key order."""
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        return False
+
+    values = [
+        tokens[index + 1]
+        for index, token in enumerate(tokens[:-1])
+        if token == option
+    ]
+    if len(values) != 1:
+        return False
+
+    try:
+        actual_value = strict_loads(values[0])
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return False
+    return actual_value == expected_value
+
+
 def validate_finite(value: Any, path: str = "$") -> None:
     if isinstance(value, float) and not math.isfinite(value):
         raise ValueError(f"non-finite number at {path}")
@@ -275,14 +299,16 @@ def rank_identity(
         for key, expected in expected_labels.items()
         if labels.get(key) != expected
     }
+    expected_config_value = strict_loads(args.expected_compilation_config)
     expected_config = json.dumps(
-        strict_loads(args.expected_compilation_config),
+        expected_config_value,
         separators=(",", ":"),
         sort_keys=True,
         allow_nan=False,
     )
-    command_compact = command.replace(" ", "")
-    config_present = expected_config.replace(" ", "") in command_compact
+    config_present = command_has_json_option(
+        command, "--compilation-config", expected_config_value
+    )
     optimization_present = (
         f"--optimization-level {args.expected_optimization_level}" in command
     )
