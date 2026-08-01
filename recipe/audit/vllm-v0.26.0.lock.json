@@ -8,7 +8,7 @@
   },
   "port_patch": {
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "4fd8e150e2731718bbc3677b6e55edf9fb05b4cd57c2569de52b8a3dda4402f8"
+    "sha256": "c96d57bfbed601c0b0c84efec6bbe574e90b75a0592fd3f4453434ba546a9e04"
   },
   "build": {
     "platform": "linux/arm64",

@@ -306,6 +306,48 @@ index 2feb9f7a039dc1dc3baad11ae3c2d1b4682c271e..e290e500cbdc8e4dd3c60b260cabfeca
  def test_attention_config():
      from vllm.v1.attention.backends.registry import AttentionBackendEnum
  
+diff --git a/tests/kernels/test_fused_inv_rope_fp8_quant.py b/tests/kernels/test_fused_inv_rope_fp8_quant.py
+index b5b81efa772770d493c86790559e52ba18bed0b7..b0808e0082b558300756dac0b721377383662aab 100644
+--- a/tests/kernels/test_fused_inv_rope_fp8_quant.py
++++ b/tests/kernels/test_fused_inv_rope_fp8_quant.py
+@@ -907,3 +907,37 @@ def test_with_real_deepseek_v4_rope(num_tokens, default_vllm_config):
+     assert_dequant_close(
+         ref_fp8, ref_scale, fused_fp8, fused_scale, msg="Real DeepSeek V4 rope"
+     )
++
++
++@torch.inference_mode()
++def test_torch_compile_flat_synthetic_base():
++    """The opaque op must not inspect the rank of an AOT synthetic base."""
++    num_tokens, num_heads, n_groups = 7, 64, 8
++    heads_per_group = num_heads // n_groups
++    max_pos = 4096
++    base = torch.randn(
++        num_tokens * num_heads * HEAD_DIM,
++        device="cuda",
++        dtype=torch.bfloat16,
++    )
++    positions = torch.randint(
++        0, max_pos, (num_tokens,), device="cuda", dtype=torch.long
++    )
++    cos_sin_cache = make_cos_sin_cache(max_pos, device="cuda")
++
++    def run(flat, pos, cache):
++        logical = flat.view(num_tokens, num_heads, HEAD_DIM)
++        return fused_inv_rope_fp8_quant(
++            logical,
++            pos,
++            cache,
++            n_groups,
++            heads_per_group,
++            tma_aligned_scales=True,
++        )
++
++    expected_fp8, expected_scale = run(base, positions, cos_sin_cache)
++    compiled = torch.compile(run, fullgraph=True, dynamic=True)
++    actual_fp8, actual_scale = compiled(base, positions, cos_sin_cache)
++    assert torch.equal(actual_fp8, expected_fp8)
++    assert torch.equal(actual_scale, expected_scale)
 diff --git a/tests/model_executor/test_deep_gemm_warmup.py b/tests/model_executor/test_deep_gemm_warmup.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..7c6924e1573c50b5261959e8a90b090e6f870b74
@@ -4034,6 +4076,48 @@ index 128746dda8c67cad1f5e7d6cde737514b5794bd2..d5fd8610b6ca877d9d19cb8af9f8665d
 +        num_warps=1,  # TODO: Tune this
 +    )
      return index_q_fp8, index_weights_out
+diff --git a/vllm/models/deepseek_v4/common/ops/fused_inv_rope_fp8_quant.py b/vllm/models/deepseek_v4/common/ops/fused_inv_rope_fp8_quant.py
+index b667b87679cd31602e1203ad0831c29d139d6671..f5561a9bb934adf66d9c98b35365e18a8045dac3 100644
+--- a/vllm/models/deepseek_v4/common/ops/fused_inv_rope_fp8_quant.py
++++ b/vllm/models/deepseek_v4/common/ops/fused_inv_rope_fp8_quant.py
+@@ -208,6 +208,8 @@ def fused_inv_rope_fp8_quant(
+         o,
+         positions,
+         cos_sin_cache,
++        o.stride(0),
++        o.stride(1),
+         heads_per_group,
+         quant_group_size,
+         chunks_per_head,
+@@ -228,6 +230,8 @@ def _fused_inv_rope_fp8_quant_kernel_impl(
+     o: torch.Tensor,
+     positions: torch.Tensor,
+     cos_sin_cache: torch.Tensor,
++    o_stride_token: int,
++    o_stride_head: int,
+     heads_per_group: int,
+     quant_group_size: int,
+     chunks_per_head: int,
+@@ -266,8 +270,8 @@ def _fused_inv_rope_fp8_quant_kernel_impl(
+         scale_buf,
+         num_tokens,
+         heads_per_group=heads_per_group,
+-        o_stride_token=o.stride(0),
+-        o_stride_head=o.stride(1),
++        o_stride_token=o_stride_token,
++        o_stride_head=o_stride_head,
+         cache_stride_pos=cos_sin_cache.stride(0),
+         fp8_stride_group=fp8_buf.stride(0),
+         fp8_stride_token=fp8_buf.stride(1),
+@@ -292,6 +296,8 @@ def _fused_inv_rope_fp8_quant_kernel_fake(
+     o: torch.Tensor,
+     positions: torch.Tensor,
+     cos_sin_cache: torch.Tensor,
++    o_stride_token: int,
++    o_stride_head: int,
+     heads_per_group: int,
+     quant_group_size: int,
+     chunks_per_head: int,
 diff --git a/vllm/models/deepseek_v4/nvidia/dspark.py b/vllm/models/deepseek_v4/nvidia/dspark.py
 index e4e258372a29bbe1e8c6f9fe4ff07e8f42e3275a..e4fb666c100f75373e41fb7dd8689f1ddb5e97da 100644
 --- a/vllm/models/deepseek_v4/nvidia/dspark.py
