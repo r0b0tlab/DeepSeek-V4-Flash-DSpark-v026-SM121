@@ -34,7 +34,7 @@ import torch
 
 import vllm.envs as envs
 from vllm.compilation.monitor import validate_cudagraph_capturing_enabled
-from vllm.config import CUDAGraphMode, VllmConfig
+from vllm.config import CUDAGraphImplementation, CUDAGraphMode, VllmConfig
 from vllm.distributed.device_communicators.pynccl_allocator import set_graph_pool_id
 from vllm.forward_context import (
     BatchDescriptor,
@@ -49,8 +49,13 @@ from vllm.utils.torch_utils import weak_ref_tensor, weak_ref_tensors
 logger = init_logger(__name__)
 
 
-def is_breakable_cudagraph_enabled() -> bool:
-    return bool(envs.VLLM_USE_BREAKABLE_CUDAGRAPH)
+def is_breakable_cudagraph_enabled(vllm_config: VllmConfig) -> bool:
+    implementation = vllm_config.compilation_config.cudagraph_implementation
+    if implementation is CUDAGraphImplementation.AUTO:
+        raise ValueError(
+            "Unresolved cudagraph_implementation=auto reached breakable runtime"
+        )
+    return implementation is CUDAGraphImplementation.BREAKABLE
 
 
 def _tp_cpu_barrier() -> None:
@@ -98,9 +103,6 @@ def eager_break_during_capture(fn: F) -> F:
         def unified_attention_with_output(...):
             ...
     """
-    if not is_breakable_cudagraph_enabled():
-        return fn
-
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         capture = BreakableCUDAGraphCapture.current()
@@ -296,6 +298,7 @@ class BreakableCUDAGraphWrapper:
         self.is_debugging_mode = envs.VLLM_LOGGING_LEVEL == "DEBUG"
 
         self.entries: dict[BatchDescriptor, _BreakableEntry] = {}
+        self._replay_observed = False
         BreakableCUDAGraphWrapper._all_instances.add(self)
 
         logger.info_once("Breakable CUDA graph enabled")
@@ -434,4 +437,9 @@ class BreakableCUDAGraphWrapper:
         get_offloader().sync_prev_onload()
         assert entry.capture is not None
         entry.capture.replay()
+        if not self._replay_observed:
+            logger.info(
+                "CUDA_GRAPH_REPLAY implementation=breakable status=observed"
+            )
+            self._replay_observed = True
         return entry.output

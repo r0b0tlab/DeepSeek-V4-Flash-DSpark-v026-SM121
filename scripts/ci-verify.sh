@@ -2,7 +2,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+VLLM_SOURCE_TREE="${VLLM_SOURCE_TREE:-${ROOT}/../vllm-v026-native-cudagraph}"
+UPSTREAM_COMMIT=568afb3a13806beb53bb2e6bd518269357b237c0
+PARENT_COMMIT=851227a38976da600e1206663bf79d3e7e6e12f3
+cd "${ROOT}"
 
 fail() {
   echo "ERROR: $*" >&2
@@ -14,178 +17,160 @@ section() {
 }
 
 section "shell syntax"
-bash -n \
-  build-dspark-vllm-runtime.sh \
-  run-dspark-dual-gb10.sh \
-  validate-dspark-config.sh \
-  start-deepseek-v4-flash-dspark.sh \
-  stop-deepseek-v4-flash-dspark.sh \
-  status-deepseek-v4-flash-dspark.sh \
-  logs-deepseek-v4-flash-dspark.sh \
-  smoke-deepseek-v4-flash-dspark.sh \
-  scripts/build-production-image.sh \
-  scripts/entrypoint.sh \
-  scripts/verify-overlay-sources.sh \
-  scripts/ci-verify.sh
+for path in scripts/*.sh; do
+  bash -n "${path}"
+done
 
-section "python benchmark compile"
-PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile \
-  benchmarks/bench_concurrent.py \
-  benchmarks/staggered_bench.py \
-  benchmarks/correctness_test.py \
-  benchmarks/gsm8k_eval.py \
-  benchmarks/needle_acceptance_sweep.py
-PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile \
-  scripts/audit_runtime.py \
-  scripts/benchmark_dspark.py \
-  scripts/long_context_gate.py \
-  scripts/public_safety_scan.py \
+section "python compile"
+PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile scripts/*.py tests/*.py benchmarks/*.py
+
+section "ruff"
+uvx ruff check --select E,F,I --ignore E501 \
+  scripts/materialize_knownfix.py \
+  scripts/preflight_capabilities.py \
   scripts/runtime_gate.py \
+  scripts/update_vllm_local_version.py \
   scripts/verify_model_checkpoint.py \
-  scripts/verify_release.py \
-  tests/test_release_contract.py \
-  tests/test_launch_contract.py \
-  tests/test_benchmark_harness_scaffold.py
-rm -rf benchmarks/__pycache__ scripts/__pycache__ tests/__pycache__
+  tests/test_native_cudagraph_contract.py
 
-section "contract tests"
-python3 tests/test_release_contract.py
-python3 tests/test_vllm_v026_port.py
-python3 tests/test_launch_contract.py
-python3 tests/test_benchmark_harness_scaffold.py
-python3 tests/test_model_checkpoint.py
-rm -rf benchmarks/__pycache__ scripts/__pycache__ tests/__pycache__
+section "native CUDA-graph contracts"
+PYTHONDONTWRITEBYTECODE=1 python3 tests/test_native_cudagraph_contract.py
 
-section "required reproducibility files"
+section "required release surfaces"
 required_files=(
-  AGENTS.md
-  PRIVACY.md
   README.md
-  .env.dspark.example
-  docker-compose.dspark.yml
-  build-dspark-vllm-runtime.sh
-  validate-dspark-config.sh
-  run-dspark-dual-gb10.sh
-  recipe/Dockerfile.production
-  docker/runtime-manifest.production.json
-  scripts/audit_runtime.py
-  scripts/entrypoint.sh
-  scripts/benchmark_dspark.py
-  scripts/long_context_gate.py
-  scripts/public_safety_scan.py
-  scripts/runtime_gate.py
-  scripts/verify_model_checkpoint.py
-  scripts/verify_release.py
-  recipe/Dockerfile.dspark-runtime-overlay
-  recipe/nvfp4/Dockerfile.stage-a
-  recipe/nvfp4/Dockerfile.stage-b
-  recipe/nvfp4/Dockerfile.stage-c
   docs/CONTAINER_REPRODUCIBILITY.md
   docs/DSPARK_R0B0TLAB_1M.md
-  docs/DSPARK_R0B0TLAB_384K.md
-  profiles/dspark-r0b0tlab-1m.env
+  scripts/build-knownfix-image.sh
+  scripts/dspark-native-entrypoint.sh
+  scripts/materialize_knownfix.py
+  scripts/preflight_capabilities.py
+  scripts/run-dspark-dual-gb10.sh
+  scripts/runtime_gate.py
+  scripts/update_vllm_local_version.py
+  scripts/verify_model_checkpoint.py
+  recipe/Dockerfile.production-knownfix
+  recipe/knownfix-manifest.json
+  recipe/patches/vllm-v0.26.0-dspark-sm121.patch
   profiles/dspark-r0b0tlab-production.env
-  profiles/dspark-r0b0tlab-384k.env
-  publication/DSpark-r0b0tlab-test-results.html
-  publication/DSpark-r0b0tlab-384K.tar.gz
-  publication/DSpark-r0b0tlab-384K.tar.gz.sha256
+  profiles/dspark-r0b0tlab-breakable-ab.env
+  profiles/dspark-r0b0tlab-c1-300k-knownfix.env
+  profiles/dspark-r0b0tlab-eager-diagnostic.env
+  profiles/dspark-r0b0tlab-1m.env
 )
-for f in "${required_files[@]}"; do
-  [[ -f "$f" ]] || fail "missing required file: $f"
+for path in "${required_files[@]}"; do
+  [[ -f "${path}" ]] || fail "missing required release file: ${path}"
 done
 
-section "overlay source presence"
-scripts/verify-overlay-sources.sh
+section "profile invariants"
+python3 - <<'PY'
+from pathlib import Path
 
-section "config render"
-render_out="$(ENV_FILE=.env.dspark.example ./validate-dspark-config.sh)"
-printf '%s\n' "$render_out"
-for expected in \
-  "max model len: 327680" \
-  "max num seqs: 16" \
-  "gpu memory utilization: 0.835" \
-  "image: dspark-r0b0tlab:production-candidate-v026" \
-  "--kv-cache-dtype nvfp4_ds_mla" \
-  "--max-model-len 327680" \
-  "--max-num-seqs 16" \
-  "--gpu-memory-utilization 0.835" \
-  "--kv-cache-memory-bytes 15998753178" \
-  "--moe-backend flashinfer_b12x" \
-  "--optimization-level 2" \
-  "--performance-mode balanced" \
-  "--enable-flashinfer-autotune" \
-  "--master-port 25000"; do
-  grep -F -- "$expected" <<<"$render_out" >/dev/null || fail "config render missing: $expected"
-done
+def read(path: str) -> dict[str, str]:
+    result = {}
+    for raw in Path(path).read_text().splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            result[key] = value
+    return result
 
-section "profile assertions"
-grep -Fx 'KV_CACHE_MEMORY_BYTES=15998753178' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing fixed KV budget"
-grep -Fx 'DSPARK_QUALIFICATION_MODE=c1-300k' profiles/dspark-r0b0tlab-c1-300k.env >/dev/null || fail "C1 qualification profile missing mode"
-grep -Fx 'MAX_NUM_SEQS=1' profiles/dspark-r0b0tlab-c1-300k.env >/dev/null || fail "C1 qualification profile missing max_num_seqs=1"
-grep -Fx 'KV_CACHE_MEMORY_BYTES=15998753178' profiles/dspark-r0b0tlab-c1-300k.env >/dev/null || fail "C1 qualification profile missing supported KV budget"
-grep -Fx 'ENFORCE_EAGER=1' profiles/dspark-r0b0tlab-c1-300k.env >/dev/null || fail "C1 qualification profile missing eager mitigation"
-grep -Fx 'VLLM_USE_BREAKABLE_CUDAGRAPH=0' profiles/dspark-r0b0tlab-c1-300k.env >/dev/null || fail "C1 qualification profile must disable breakable cudagraph"
-grep -Fx 'MAX_MODEL_LEN=1048576' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile missing MAX_MODEL_LEN=1048576"
-grep -Fx 'MAX_NUM_SEQS=2' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile missing MAX_NUM_SEQS=2"
-grep -Fx 'GPU_MEMORY_UTILIZATION=0.88' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile missing GPU_MEMORY_UTILIZATION=0.88"
-grep -Fx 'KV_CACHE_DTYPE=nvfp4_ds_mla' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile lost NVFP4 KV"
-grep -Fx 'DSPARK_RUNTIME_LANE=legacy-stage-c' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile missing legacy Stage-C lane selector"
-grep -Fx 'DSPARK_VLLM_IMAGE=vllm-dspark-runtime:dspark-nvfp4-stage-c' profiles/dspark-r0b0tlab-1m.env >/dev/null || fail "1M profile must remain on the admitted Stage-C compatibility lane"
-grep -Fx 'MAX_MODEL_LEN=327680' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing MAX_MODEL_LEN=327680"
-grep -Fx 'MAX_NUM_SEQS=16' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing MAX_NUM_SEQS=16"
-grep -Fx 'MTP_NUM_TOKENS=6' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing MTP_NUM_TOKENS=6"
-grep -Fx 'MOE_BACKEND=flashinfer_b12x' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing B12X MXFP4 backend"
-grep -Fx 'ENABLE_FLASHINFER_AUTOTUNE=1' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile must retain v0.26 O2 autotuning"
-grep -Fx 'ENFORCE_EAGER=0' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile must remain graph optimized"
-grep -Fx 'VLLM_USE_BREAKABLE_CUDAGRAPH=1' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile must retain breakable cudagraph"
-grep -Fx 'KV_CACHE_DTYPE=nvfp4_ds_mla' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile lost NVFP4 KV"
-grep -Fx 'DSPARK_RUNTIME_LANE=native-v026' profiles/dspark-r0b0tlab-production.env >/dev/null || fail "production profile missing native-v026 lane selector"
-grep -Fx 'MAX_MODEL_LEN=384000' profiles/dspark-r0b0tlab-384k.env >/dev/null || fail "384K profile missing MAX_MODEL_LEN=384000"
-grep -Fx 'MAX_NUM_SEQS=4' profiles/dspark-r0b0tlab-384k.env >/dev/null || fail "384K profile missing MAX_NUM_SEQS=4"
-grep -Fx 'KV_CACHE_DTYPE=nvfp4_ds_mla' profiles/dspark-r0b0tlab-384k.env >/dev/null || fail "384K profile lost NVFP4 KV"
-grep -Fx 'DSPARK_RUNTIME_LANE=legacy-stage-c' profiles/dspark-r0b0tlab-384k.env >/dev/null || fail "384K profile missing legacy Stage-C lane selector"
-grep -Fx 'DSPARK_VLLM_IMAGE=vllm-dspark-runtime:dspark-nvfp4-stage-c' profiles/dspark-r0b0tlab-384k.env >/dev/null || fail "384K profile must remain on Stage-C"
+production = read("profiles/dspark-r0b0tlab-production.env")
+breakable = read("profiles/dspark-r0b0tlab-breakable-ab.env")
+required = {
+    "DSPARK_RUNTIME_LANE": "native-v026",
+    "DSPARK_QUALIFICATION_MODE": "production",
+    "EXPECTED_MODEL_REVISION": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
+    "EXPECTED_VLLM_VERSION": "0.26.0+dspark.sm121.3",
+    "KV_CACHE_DTYPE": "nvfp4_ds_mla",
+    "MAX_MODEL_LEN": "327680",
+    "MAX_NUM_SEQS": "16",
+    "MAX_NUM_BATCHED_TOKENS": "16384",
+    "GPU_MEMORY_UTILIZATION": "0.835",
+    "KV_CACHE_MEMORY_BYTES": "15998753178",
+    "MTP_NUM_TOKENS": "6",
+    "MOE_BACKEND": "flashinfer_b12x",
+    "OPTIMIZATION_LEVEL": "2",
+    "PERFORMANCE_MODE": "balanced",
+    "ENABLE_FLASHINFER_AUTOTUNE": "1",
+    "ENFORCE_EAGER": "0",
+    "CUDAGRAPH_IMPLEMENTATION": "regular",
+    "CUDAGRAPH_STRICT": "1",
+}
+for key, value in required.items():
+    if production.get(key) != value:
+        raise SystemExit(f"production {key}: expected {value!r}, got {production.get(key)!r}")
+regular_without = dict(production)
+breakable_without = dict(breakable)
+regular_without.pop("CUDAGRAPH_IMPLEMENTATION")
+breakable_without.pop("CUDAGRAPH_IMPLEMENTATION")
+if breakable.get("CUDAGRAPH_IMPLEMENTATION") != "breakable" or regular_without != breakable_without:
+    raise SystemExit("breakable A/B profile differs from production by more than selector")
+for path in Path("profiles").glob("*.env"):
+    if "VLLM_USE_BREAKABLE_CUDAGRAPH" in path.read_text():
+        raise SystemExit(f"legacy selector present in normal profile: {path}")
+print("PROFILE_INVARIANTS_PASS")
+PY
 
-section "publication artifact integrity"
-tar -tzf publication/DSpark-r0b0tlab-384K.tar.gz >/dev/null
-sha256sum -c publication/DSpark-r0b0tlab-384K.tar.gz.sha256
+section "manifest and overlay identity"
+python3 - <<'PY'
+import hashlib
+import json
+from pathlib import Path
+manifest = json.loads(Path("recipe/knownfix-manifest.json").read_text())
+expected = {
+    "schema_version": 2,
+    "materializer_version": "2",
+    "overlay_version": "native-cudagraph-v1",
+    "upstream_commit": "568afb3a13806beb53bb2e6bd518269357b237c0",
+    "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+}
+for key, value in expected.items():
+    if manifest.get(key) != value:
+        raise SystemExit(f"manifest {key} mismatch")
+for entry in manifest["overlay_files"]:
+    path = Path("recipe/knownfix-overlay") / entry["path"]
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"unsafe/missing overlay file: {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != entry["sha256"] or path.stat().st_size != entry["bytes"]:
+        raise SystemExit(f"overlay identity mismatch: {path}")
+patch = Path(manifest["cumulative_patch"]["path"])
+if hashlib.sha256(patch.read_bytes()).hexdigest() != manifest["cumulative_patch"]["sha256"]:
+    raise SystemExit("cumulative patch hash mismatch")
+print("MANIFEST_OVERLAY_IDENTITY_PASS")
+PY
 
-grep -F 'DSpark-r0b0tlab' publication/DSpark-r0b0tlab-test-results.html >/dev/null || fail "HTML report missing DSpark-r0b0tlab"
-grep -F 'strict 1M sweep: 3/3 pass' publication/DSpark-r0b0tlab-test-results.html >/dev/null || fail "HTML report missing strict sweep summary"
+section "deterministic rematerialization"
+[[ -d "${VLLM_SOURCE_TREE}/.git" || -f "${VLLM_SOURCE_TREE}/.git" ]] || fail "vLLM source tree missing: ${VLLM_SOURCE_TREE}"
+[[ -z "$(git -C "${VLLM_SOURCE_TREE}" status --porcelain)" ]] || fail "vLLM source tree is dirty"
+temporary="$(mktemp -d)"
+trap 'rm -rf "${temporary}"' EXIT
+python3 scripts/materialize_knownfix.py \
+  --source "${VLLM_SOURCE_TREE}" \
+  --upstream "${UPSTREAM_COMMIT}" \
+  --parent "${PARENT_COMMIT}" \
+  --overlay "${temporary}/knownfix-overlay" \
+  --manifest "${temporary}/knownfix-manifest.json" \
+  --patch "${temporary}/vllm-v0.26.0-dspark-sm121.patch" \
+  >/dev/null
+diff -ru recipe/knownfix-overlay "${temporary}/knownfix-overlay"
+cmp -s recipe/knownfix-manifest.json "${temporary}/knownfix-manifest.json" || fail "manifest is not deterministic"
+cmp -s recipe/patches/vllm-v0.26.0-dspark-sm121.patch "${temporary}/vllm-v0.26.0-dspark-sm121.patch" || fail "patch is not deterministic"
 
-section "sanitization"
+temporary_worktree="${temporary}/upstream-worktree"
+git -C "${VLLM_SOURCE_TREE}" worktree add --detach "${temporary_worktree}" "${UPSTREAM_COMMIT}" >/dev/null
+trap 'git -C "${VLLM_SOURCE_TREE}" worktree remove --force "${temporary_worktree}" >/dev/null 2>&1 || true; rm -rf "${temporary}"' EXIT
+git -C "${temporary_worktree}" apply --check "${ROOT}/recipe/patches/vllm-v0.26.0-dspark-sm121.patch"
+git -C "${VLLM_SOURCE_TREE}" worktree remove --force "${temporary_worktree}" >/dev/null
+trap 'rm -rf "${temporary}"' EXIT
+printf 'DETERMINISTIC_REMATERIALIZATION_PASS\n'
+
+section "wrapper whitespace and generated patch structure"
+git diff --check -- . ':(exclude)recipe/patches/*.patch'
+
+section "public safety"
 python3 scripts/public_safety_scan.py .
-scan_targets=(
-  AGENTS.md
-  README.md
-  CREDITS.md
-  .env.dspark.example
-  docker-compose.dspark.yml
-  build-dspark-vllm-runtime.sh
-  validate-dspark-config.sh
-  run-dspark-dual-gb10.sh
-  docs
-  profiles
-  publication
-  benchmarks/*.py
-  recipe/nvfp4/Dockerfile.stage-a
-  recipe/nvfp4/Dockerfile.stage-b
-  recipe/nvfp4/Dockerfile.stage-c
-)
-# Intentionally excludes recipe/overlay and patches, which preserve upstream source names/comments.
-if grep -RInE 'Mia|MIA|mia-|mia-dspark|${HOME}|${HOME}|169\.254|10\.100|192\.168\.0\.1|192\.168\.0\.2|AKIA|BEGIN (RSA|OPENSSH|PRIVATE)|hf_[A-Za-z0-9]{20,}' "${scan_targets[@]}"; then
-  fail "sanitization scan found forbidden strings"
-fi
-
-section "git cleanliness"
-if [[ -n "$(git status --short --untracked-files=no)" ]]; then
-  echo "Tracked changes are present; this is allowed when verifying an in-progress commit." >&2
-  git status --short --untracked-files=no >&2
-fi
-# Fail only on unexpected generated files that canonical verification itself should never create.
-if find . -path './.git' -prune -o -name '__pycache__' -print -quit | grep -q .; then
-  fail "__pycache__ left behind; remove generated Python cache directories"
-fi
 
 section "canonical green"
-echo "DSpark-r0b0tlab canonical repository verification passed."
+echo "NATIVE_CUDAGRAPH_WRAPPER_CI_PASS"

@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 317583,
+    "bytes": 396935,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "e730eecbec9c67e9db9885eda35cf93d7d606525b72e53e97f9d9490f0e91145"
+    "sha256": "e9c3c4aece14b483a3dc0e12d880fee7a28387af2cef41d08acbad0b0bd41b30"
   },
-  "existing_parent_commit": "511903311f3dfa2f399472ac08a9d509e55e37c7",
-  "integrated_source_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+  "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+  "integrated_source_commit": "d353dff9b13597f97944c9b7bfb989372b7e8627",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -18,122 +18,138 @@
     "vllm#49927",
     "vllm#49930"
   ],
+  "materializer_version": "2",
   "overlay_files": [
     {
-      "bytes": 16376,
+      "bytes": 16854,
       "path": "vllm/compilation/breakable_cudagraph.py",
-      "sha256": "bde9c88f427086987575da3d0eda276ab04b5bd141f8c078cfba02f757c4d500",
+      "sha256": "13da822bd0f0e84c1553ff5a36ff69513e31bd3ffed8b36494acad4e37f49b69",
       "status": "M"
     },
     {
-      "bytes": 34912,
-      "path": "vllm/model_executor/layers/fused_moe/experts/b12x_mxfp4_moe.py",
-      "sha256": "d895ce9b1dfd7d7b988f8942920766b96921052065cb491dee4c145593a23f60",
+      "bytes": 4218,
+      "path": "vllm/config/__init__.py",
+      "sha256": "88886998f8819212f1e8462bc31b3c384ffeb58cdabf1fb97a3244c4bac40e8c",
       "status": "M"
     },
     {
-      "bytes": 32735,
-      "path": "vllm/model_executor/layers/sparse_attn_indexer.py",
-      "sha256": "d1804be9963a7e65965aab061cb61c8306f43b53cb5f11b1bdc2d68cdb708bb1",
+      "bytes": 69437,
+      "path": "vllm/config/compilation.py",
+      "sha256": "e179a8275f4aac618e25608dc59444b5f9d9e6fc89641627b3793196f72e053f",
       "status": "M"
     },
     {
-      "bytes": 18980,
-      "path": "vllm/model_executor/warmup/deep_gemm_warmup.py",
-      "sha256": "84820915a44d7eb38810fbc5f86ae64b07578a094f4c66a4d3b074abe446b745",
+      "bytes": 112056,
+      "path": "vllm/config/vllm.py",
+      "sha256": "d66a4d0b54b053106b258df78dd0afa4fb2db0cc772d0e79dbc073643f1f0230",
       "status": "M"
     },
     {
-      "bytes": 8345,
-      "path": "vllm/model_executor/warmup/deepseek_v4_mhc_warmup.py",
-      "sha256": "33c0835ab0de07e21dafb8421e5827d736e5ad3e1e3a14a2d2dc168695721170",
+      "bytes": 22456,
+      "path": "vllm/model_executor/kernels/mhc/tilelang.py",
+      "sha256": "5aee4473646776e3ec1e471304d9214f2ee333a27e809f7e7902716531855049",
       "status": "M"
     },
     {
-      "bytes": 12574,
-      "path": "vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py",
-      "sha256": "0e5b11ef910fed9c4adf4ee944dee6fc603680cf6e882e429cb4ab17445900a2",
+      "bytes": 33053,
+      "path": "vllm/models/deepseek_v4/attention.py",
+      "sha256": "7df23ba2e804214a1f27b9ad66a50c3aa5031fde62b603f1ebf2ed7758ef6458",
       "status": "M"
     },
     {
-      "bytes": 17478,
-      "path": "vllm/model_executor/warmup/sparse_mla_triton_warmup.py",
-      "sha256": "de5204f0b96eee2fee479c5666e969502c85457ebbafc36c46d5f6f962570749",
+      "bytes": 21383,
+      "path": "vllm/models/deepseek_v4/common/ops/fused_indexer_q.py",
+      "sha256": "54a4295b11bef867ce230fc1e4c28c39a48858a6d16aaecb63a595bfabdbb7a1",
       "status": "M"
     },
     {
-      "bytes": 36731,
-      "path": "vllm/models/deepseek_v4/common/ops/cache_utils.py",
-      "sha256": "1f027b80788e93d6b45949a5884f6904f850e4154e956236de54dc217a5c2e60",
+      "bytes": 19549,
+      "path": "vllm/models/deepseek_v4/nvidia/dspark.py",
+      "sha256": "52c71c5fcbce0829a36e84703948f5ebcec72800085f14fcce729886a5b3ea5e",
       "status": "M"
     },
     {
-      "bytes": 41081,
-      "path": "vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py",
-      "sha256": "83f5545f524557a484faf1db4b703acdaf7730e8dc31c442e665e90c0149434e",
-      "status": "M"
-    },
-    {
-      "bytes": 15201,
-      "path": "vllm/models/deepseek_v4/nvidia/flashmla.py",
-      "sha256": "29fe808276d3c01e94a278f2ea5f7f957f3e3f009972607497ca7660062c2767",
-      "status": "M"
-    },
-    {
-      "bytes": 56749,
+      "bytes": 57215,
       "path": "vllm/models/deepseek_v4/nvidia/model.py",
-      "sha256": "0cf1982da63905174fa7b8c68472640d58802ac0bd55962c9fa9716e9b759e2b",
+      "sha256": "1adc720cbbd6249e2172060f2fbcf391d8d5e0fa2a49ff21f411b428661b85ba",
       "status": "M"
     },
     {
-      "bytes": 39226,
-      "path": "vllm/v1/attention/backends/mla/indexer.py",
-      "sha256": "9ca2282532b8e051601ad4628a9dbae8af4b29b59b63734bff3e9a899d8d2acd",
+      "bytes": 21064,
+      "path": "vllm/models/deepseek_v4/nvidia/mtp.py",
+      "sha256": "2b9153eeac8fceb6470003d87362a8dc37d38c9d09b0b469928f74cb2c87601b",
       "status": "M"
     },
     {
-      "bytes": 7620,
-      "path": "vllm/v1/attention/backends/mla/patch_flashmla_ops.py",
-      "sha256": "2d43ef361201789485f3268427348c9f24aeaa00f59eae54dba1fc75e0f745bd",
-      "status": "A"
-    },
-    {
-      "bytes": 42906,
-      "path": "vllm/v1/attention/backends/mla/sm12x_sparse_mla_attn.py",
-      "sha256": "009ede23c38a1cdae2a5a79eb098c4cebc6aa15de0737e7c3f291d20710b5b21",
-      "status": "A"
-    },
-    {
-      "bytes": 2826,
-      "path": "vllm/v1/attention/backends/mla/sparse_mla_env.py",
-      "sha256": "2f2d098ad6441b1bdeebc8e894014d93c958b9b66ab2eb99641326c0485ff695",
-      "status": "A"
-    },
-    {
-      "bytes": 119348,
-      "path": "vllm/v1/attention/backends/mla/sparse_mla_kernels.py",
-      "sha256": "7713035a80d06cb14cdb0edc39122a533c76b92ad8f1175d84b3fe676b6ce58d",
-      "status": "A"
-    },
-    {
-      "bytes": 31106,
-      "path": "vllm/v1/attention/backends/mla/sparse_swa.py",
-      "sha256": "3581bbecdfa59b75eb3cb28b90ec4b32c7cfae834853b8b8bb0a3c6d6e08e06a",
+      "bytes": 3392,
+      "path": "vllm/models/deepseek_v4/nvidia/ops/o_proj.py",
+      "sha256": "61d08e25c445cdd505e01b71651ff914ac7ed8343fe4c4266f606ab87f528539",
       "status": "M"
     },
     {
-      "bytes": 27653,
-      "path": "vllm/v1/worker/gpu/spec_decode/dflash/speculator.py",
-      "sha256": "e22792046a9886b3b1845b348eaf5729b5027f46dfddbe9a891ea4c7a54fe9b1",
+      "bytes": 15510,
+      "path": "vllm/v1/cudagraph_dispatcher.py",
+      "sha256": "6f76cb37946a30e836b625e2dce7879d935273d95f62b850a88cfb3f6e73c034",
       "status": "M"
     },
     {
-      "bytes": 369421,
+      "bytes": 27070,
+      "path": "vllm/v1/worker/gpu/cudagraph_utils.py",
+      "sha256": "c06508cef678e2d3e8c82e11a15db0b47a1240a14cd23504adcc0328e4c71676",
+      "status": "M"
+    },
+    {
+      "bytes": 72228,
+      "path": "vllm/v1/worker/gpu/model_runner.py",
+      "sha256": "ce3d7794f1beb325ef4532fa623abb2f7d594ced6c268899bea6434d6584d9e4",
+      "status": "M"
+    },
+    {
+      "bytes": 8194,
+      "path": "vllm/v1/worker/gpu/model_states/default.py",
+      "sha256": "6c5b86838385dcb4daf8a4e84d2e97fc2e81cf55b29dc39b00189c2ef67e5aa9",
+      "status": "M"
+    },
+    {
+      "bytes": 370957,
       "path": "vllm/v1/worker/gpu_model_runner.py",
-      "sha256": "a38f9bbb733424cfa79cb8d0a271c156cd696315d77128e398348018c0f19e25",
+      "sha256": "6aac14c74b09ce4dc590c35a25a24d44d6510662af568f89fbc828e6e7e02e59",
       "status": "M"
     }
   ],
-  "schema_version": 1,
+  "overlay_version": "native-cudagraph-v1",
+  "schema_version": 2,
+  "source_only_files": [
+    {
+      "bytes": 7965,
+      "path": "tests/config/test_cudagraph_implementation.py",
+      "sha256": "b784f4987dd572a7f15d3f4fbbef470e0cdaa1f0acbbc9a05cf318bbb2135646",
+      "status": "A"
+    },
+    {
+      "bytes": 33717,
+      "path": "tests/engine/test_arg_utils.py",
+      "sha256": "d3c942260fcd799bd1684c62926780340b85a6e1e1544cb3577025803bb035e5",
+      "status": "M"
+    },
+    {
+      "bytes": 5752,
+      "path": "tests/model_executor/test_mhc_compile_backend_resolution.py",
+      "sha256": "d6e0abab9ad47a57c5ca0feef4d58615a81cb7013fb94fb62a01d0a29875f5a9",
+      "status": "A"
+    },
+    {
+      "bytes": 65590,
+      "path": "tests/test_config.py",
+      "sha256": "2971da9aaedbe55e21b3b8cceeac7bbbf8caeba990ce6765f46faa103ba63361",
+      "status": "M"
+    },
+    {
+      "bytes": 14728,
+      "path": "tests/v1/cudagraph/test_breakable_cudagraph.py",
+      "sha256": "958ff4bd583899fe3e0b2fb588f0d11b77e51b8f4e76380dde6730bd06dca207",
+      "status": "M"
+    }
+  ],
   "upstream_commit": "568afb3a13806beb53bb2e6bd518269357b237c0"
 }

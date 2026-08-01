@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 
 import vllm.envs as envs
+from vllm.compilation.decorators import support_torch_compile
 from vllm.config import VllmConfig
 from vllm.distributed import (
     get_ep_group,
@@ -18,12 +19,7 @@ from vllm.distributed import (
 )
 from vllm.distributed.eplb.eplb_state import EplbLayerState
 from vllm.forward_context import get_forward_context, is_forward_context_available
-from vllm.model_executor.kernels.mhc.tilelang import (
-    hc_head_fused_kernel_tilelang,
-    mhc_fused_post_pre_tilelang,
-    mhc_post_tilelang,
-    mhc_pre_tilelang,
-)
+from vllm.model_executor.kernels.mhc import tilelang as _mhc_tilelang  # noqa: F401
 from vllm.model_executor.layers.activation import SiluAndMul, SiluAndMulWithClamp
 from vllm.model_executor.layers.fused_moe import (
     FusedMoE,
@@ -73,9 +69,15 @@ from vllm.models.deepseek_v4.nvidia.flashmla import DeepseekV4FlashMLAAttention
 from vllm.models.deepseek_v4.nvidia.ops.prepare_megamoe import prepare_megamoe_inputs
 from vllm.platforms import current_platform
 from vllm.sequence import IntermediateTensors
+from vllm.utils.deep_gemm import is_deep_gemm_supported
 from vllm.utils.math_utils import cdiv
 from vllm.v1.attention.backends.registry import AttentionBackendEnum
 from vllm.v1.worker.ubatching import dbo_current_ubatch_id
+
+_HC_HEAD_OP = torch.ops.vllm.hc_head_fused_kernel_tilelang.default
+_MHC_FUSED_POST_PRE_OP = torch.ops.vllm.mhc_fused_post_pre_tilelang.default
+_MHC_POST_OP = torch.ops.vllm.mhc_post_tilelang.default
+_MHC_PRE_OP = torch.ops.vllm.mhc_pre_tilelang.default
 
 
 class DeepseekV4MLP(nn.Module):
@@ -818,6 +820,7 @@ class DeepseekV4DecoderLayer(nn.Module):
         self.hc_sinkhorn_iters = config.hc_sinkhorn_iters
         self.hc_eps = config.hc_eps
         self.hc_post_alpha = 2.0
+        self.use_deep_gemm = is_deep_gemm_supported()
         mix_hc = (2 + self.hc_mult) * self.hc_mult
         hc_dim = self.hc_mult * self.hidden_size
         self.hc_attn_fn = nn.Parameter(
@@ -876,7 +879,7 @@ class DeepseekV4DecoderLayer(nn.Module):
         attn_norm_eps = self.attn_norm.variance_epsilon
         if residual is None:
             residual = x
-            post_mix, res_mix, x = mhc_pre_tilelang(
+            post_mix, res_mix, x = _MHC_PRE_OP(
                 x,
                 self.hc_attn_fn,
                 self.hc_attn_scale,
@@ -888,9 +891,10 @@ class DeepseekV4DecoderLayer(nn.Module):
                 self.hc_sinkhorn_iters,
                 norm_weight=attn_norm_weight,
                 norm_eps=attn_norm_eps,
+                use_deep_gemm=self.use_deep_gemm,
             )
         else:
-            residual, post_mix, res_mix, x = mhc_fused_post_pre_tilelang(
+            residual, post_mix, res_mix, x = _MHC_FUSED_POST_PRE_OP(
                 x,
                 residual,
                 post_mix,
@@ -907,6 +911,7 @@ class DeepseekV4DecoderLayer(nn.Module):
                 tile_n=1,
                 norm_weight=attn_norm_weight,
                 norm_eps=attn_norm_eps,
+                use_deep_gemm=self.use_deep_gemm,
             )
 
         # attn_norm is fused into mhc_pre_tilelang / mhc_fused_post_pre above.
@@ -914,7 +919,7 @@ class DeepseekV4DecoderLayer(nn.Module):
 
         ffn_norm_weight = self.ffn_norm.weight.data
         ffn_norm_eps = self.ffn_norm.variance_epsilon
-        residual, post_mix, res_mix, x = mhc_fused_post_pre_tilelang(
+        residual, post_mix, res_mix, x = _MHC_FUSED_POST_PRE_OP(
             x,
             residual,
             post_mix,
@@ -931,12 +936,14 @@ class DeepseekV4DecoderLayer(nn.Module):
             tile_n=1,
             norm_weight=ffn_norm_weight,
             norm_eps=ffn_norm_eps,
+            use_deep_gemm=self.use_deep_gemm,
         )
 
         x = self.ffn(x, input_ids)
         return x, residual, post_mix, res_mix
 
 
+@support_torch_compile
 class DeepseekV4Model(nn.Module, EagleModelMixin):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()
@@ -1097,7 +1104,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
             )
             if idx + 1 in self.aux_hidden_state_layers:
                 # Reconstruct the aux hidden state for draft models
-                aux_recon = mhc_post_tilelang(
+                aux_recon = _MHC_POST_OP(
                     hidden_states, residual, post_mix, res_mix
                 )
                 aux_hidden_states.append(aux_recon.mean(dim=1))
@@ -1107,7 +1114,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
             if self.end_layer in self.aux_hidden_state_layers:
                 hidden_states = final_aux_recon
             else:
-                hidden_states = mhc_post_tilelang(
+                hidden_states = _MHC_POST_OP(
                     hidden_states, residual, post_mix, res_mix
                 )
 
@@ -1118,7 +1125,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
         num_tokens = hidden_states.shape[0]
         self._mtp_hidden_buffer[:num_tokens].copy_(hidden_states.flatten(1))
 
-        hidden_states = hc_head_fused_kernel_tilelang(
+        hidden_states = _HC_HEAD_OP(
             hidden_states,
             self.hc_head_fn,
             self.hc_head_scale,

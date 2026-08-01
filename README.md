@@ -1,87 +1,111 @@
-# DeepSeek-V4-Flash-DSpark · vLLM 0.26 SM121 (r0b0tlab)
+# DeepSeek-V4-Flash-DSpark · vLLM 0.26 · SM121
 
-**Full reproducibility package + optimized container** for dual NVIDIA GB10 (DGX Spark / SM121) serving of **DeepSeek-V4-Flash-DSpark** on **vLLM `0.26.0+dspark.sm121.2`**.
+Reproducible dual-GB10 package for `deepseek-ai/DeepSeek-V4-Flash-0731` using native regular CUDA graphs in vLLM.
 
-Maintained by **[r0b0tlab](https://github.com/r0b0tlab)**.  
-Not an official DeepSeek or vLLM release. **Model weights are not redistributed.**
+Maintained by [r0b0tlab](https://github.com/r0b0tlab). This is not an official DeepSeek or vLLM release. Model weights are not redistributed.
 
-## Headline results
+## Release state
 
-| Metric | Result | Prior floor |
-|--------|-------:|------------:|
-| Dedicated **c1** decode median (2048 tok × 5) | **80.58 tok/s** | 77.76 (v0.25 K6) |
-| Static **c16** aggregate best-of-2 | **402.0 tok/s** | 342.70 (v0.25) |
-| Exact ~300K long request | **QUALIFIED** | — |
-| Staggered c16 | **16/16** | — |
-| GSM8K smoke N=50 | **50/50** | smoke only |
+`native-cudagraph-v1` is a release candidate until the exact immutable image passes dual-rank identity, regular capture/replay, correctness, performance, quality, soak, and long-context gates. Compilation progress, API startup, or source-overlay tests alone are not release evidence.
 
-## Quick links
+Current native runtime contract:
 
-| Artifact | Path |
-|----------|------|
-| HTML report | [docs/report.html](./docs/report.html) |
-| Claims | [docs/CLAIMS.md](./docs/CLAIMS.md) |
-| Reproducibility | [docs/REPRODUCIBILITY.md](./docs/REPRODUCIBILITY.md) |
-| Container pull | [CONTAINER.md](./CONTAINER.md) |
-| Metrics JSON | [evidence/publication-summary.json](./evidence/publication-summary.json) |
-| Thin-image recipe | [recipe/](./recipe/) |
-| Launch scripts | [scripts/](./scripts/) |
-| Profiles | [profiles/](./profiles/) |
-| Benchmarks | [benchmarks/](./benchmarks/) |
+```text
+vLLM upstream       568afb3a13806beb53bb2e6bd518269357b237c0
+integrated source   d353dff9b13597f97944c9b7bfb989372b7e8627
+package version     0.26.0+dspark.sm121.3
+model revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
+TP                   2
+speculative method  dspark
+speculative K       6
+KV cache             nvfp4_ds_mla
+MoE backend          flashinfer_b12x
+production context   327680
+production selector  regular (strict)
+```
 
-## Container
+The public native selector is:
+
+```json
+{"cudagraph_implementation":"regular","cudagraph_strict":true}
+```
+
+Supported values are `auto`, `regular`, and `breakable`. `standard` is not an alias. `VLLM_USE_BREAKABLE_CUDAGRAPH` is compatibility-only and is absent from normal profiles.
+
+## Profiles
+
+- `profiles/dspark-r0b0tlab-production.env`: strict regular, C16, 327680.
+- `profiles/dspark-r0b0tlab-breakable-ab.env`: matched A/B and rollback; differs from production only by selector.
+- `profiles/dspark-r0b0tlab-c1-300k-knownfix.env`: strict regular, C1, fixed 8192 batched-token setting.
+- `profiles/dspark-r0b0tlab-eager-diagnostic.env`: explicit diagnostic only.
+- `profiles/dspark-r0b0tlab-1m.env`: strict regular capacity qualification only; it must fail closed if the fixed allocation is physically insufficient.
+
+Load one profile and launch:
 
 ```bash
-docker pull ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121:v0.26.0-sm121-optimized
-# digest sha256:269a1c6ac581f4fb2fe13110d2468159c3ca65c07ffb09b4080549673f625841
+set -a
+source profiles/dspark-r0b0tlab-production.env
+set +a
+MASTER_ADDR=192.168.0.1 WORKER_HOST=192.168.0.2 \
+  scripts/run-dspark-dual-gb10.sh
 ```
 
-- Local build ID: `sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6`
-- Details: [CONTAINER.md](./CONTAINER.md)
+The launcher validates the exact model revision on both nodes, identical image IDs, OCI labels, ARM64/GB10/SM121 capability, vLLM selector capability, memory admission, and a clean wrapper revision before mutating containers. It launches by immutable image ID rather than mutable tag.
 
-## Runtime identity
+## Build and reproduce
 
-```
-vllm              0.26.0+dspark.sm121.2
-kv_cache_dtype    nvfp4_ds_mla
-moe_backend       flashinfer_b12x
-mtp               dspark K=6
-max_model_len     327680
-model_revision    913f0657a874f76844e2e91cbe706dbcaceeb6d7
-upstream_vllm     568afb3a13806beb53bb2e6bd518269357b237c0
+See [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md). The short form is:
+
+```bash
+VLLM_SOURCE_TREE=/absolute/path/to/vllm-v026-native-cudagraph \
+  scripts/ci-verify.sh
+scripts/build-knownfix-image.sh
 ```
 
-### Profiles (do not mix rows)
+The build script is single-shot: it refuses a dirty tree or existing output tag, verifies deterministic materialization, builds one thin image from exact parent `sha256:f965f823…`, validates labels and RootFS ancestry, then runs GPU capability and runtime audits.
 
-1. **Production decode** — `max_num_seqs=16`, `max_num_batched_tokens=16384`, K=6  
-2. **C1 long-context** — `max_num_seqs=1`, `max_num_batched_tokens=8192`, K=6  
+## Runtime qualification
 
-## Benchmark results
+After API readiness and at least one request has replayed a graph:
 
-Raw harness outputs live under [`evidence/benchmarks/`](./evidence/benchmarks/) (c1 decode JSON/logs, concurrent ladder, staggered c16, correctness, GSM8K smoke).
+```bash
+python3 scripts/runtime_gate.py \
+  --worker-host <worker-ip> \
+  --expected-image-id sha256:<exact-id> \
+  --expected-source-revision <wrapper-sha> \
+  --expected-integrated-vllm-commit d353dff9b13597f97944c9b7bfb989372b7e8627 \
+  --expected-profile production \
+  --expected-cudagraph-implementation regular \
+  --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
+  --output /absolute/path/runtime-gate.json
+```
 
-## What's included for reproducibility
+Schema 2 requires both ranks to agree on image/source/model/config identity and prove:
 
-- Knownfix thin-image Dockerfile + overlay sources + lock/manifest/patch  
-- Dual-node launcher script and env profiles  
-- Benchmark harnesses used for c1 / concurrency / correctness / GSM8K  
-- Sealed measurement JSON + HTML evidence board  
+- native selector requested and resolved to `regular`;
+- graph mode is non-eager;
+- regular capture completed;
+- regular replay was observed;
+- DSpark, NVFP4 KV, FlashInfer B12X, and RDMA markers are present;
+- no breakable, eager, Marlin, emulation, or fallback marker appears;
+- semantic, tool-call, and retrieval canaries pass naturally.
 
-## Credits
+## Performance claims
 
-- **DeepSeek AI** — model family, tokenizer, weights (not included)  
-- **vLLM authors** — Apache-2.0 engine ([vllm-project/vllm](https://github.com/vllm-project/vllm))  
-- **FlashInfer authors** — sparse MLA / MoE kernel stack  
-- **NVIDIA** — DGX Spark / GB10, CUDA, NCCL  
-- **r0b0tlab** — dual-GB10 knownfix integration, measurement campaign, packaging (MIT)
+Historical values from older images are comparison baselines only and do not qualify `native-cudagraph-v1`:
 
-See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) and [NOTICE](./NOTICE).
+- warm C1: breakable `74.55` vs regular `95.9 tok/s`;
+- C2 aggregate: `134.2` vs `151.8 tok/s`;
+- regular C4: `263.7 tok/s`;
+- regular C6: `340.5 tok/s`;
+- historical K7: C1 `82.98`, C16 `324.2 tok/s`.
 
-## License
+A new optimization claim requires matched image/model/config/prompt/timing identity, zero infrastructure failures, correctness gates, speculative acceptance `>=0.45`, and a material gain over the frozen baseline. Allowed semantic wording is: “the qualified test suite found no measured regression.”
 
-- **This repository’s documentation, recipes packaging, and evidence layout:** [MIT](./LICENSE) © 2026 r0b0tlab  
-- **Upstream code and model weights:** original licenses (Apache-2.0 for vLLM; DeepSeek model terms for weights)
+## Rollback
 
-## Disclaimer
+Stop both containers, load `profiles/dspark-r0b0tlab-breakable-ab.env`, and relaunch the same immutable image ID. Do not rebuild, change K, alter KV allocation, or silently enable eager mode. See [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md).
 
-Results are from a specific dual-GB10 software pin set. No guarantee on other hardware or revisions. No endorsement by DeepSeek, vLLM, FlashInfer, or NVIDIA is implied.
+## License and credits
+
+Repository documentation and packaging are MIT. Embedded vLLM changes remain Apache-2.0. DeepSeek model weights remain under their original terms. See `NOTICE` and `THIRD_PARTY_NOTICES.md`.

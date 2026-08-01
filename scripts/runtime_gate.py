@@ -1,39 +1,174 @@
 #!/usr/bin/env python3
-"""Live fail-closed semantic, tool, NVFP4-KV, and native-backend gate."""
+"""Fail-closed dual-rank runtime, identity, semantic, and native CUDA-graph gate."""
+
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import re
+import math
+import os
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
+SCHEMA_VERSION = 2
+REGULAR_RUNTIME_MARKERS = (
+    "CUDA_GRAPH_RUNTIME",
+    "requested=regular",
+    "resolved=regular",
+    "breakable=false",
+    "enforce_eager=false",
+    "CUDA_GRAPH_CAPTURE implementation=regular status=complete",
+    "CUDA_GRAPH_REPLAY implementation=regular status=observed",
+)
+BREAKABLE_RUNTIME_MARKERS = (
+    "CUDA_GRAPH_RUNTIME",
+    "requested=breakable",
+    "resolved=breakable",
+    "breakable=true",
+    "enforce_eager=false",
+    "Breakable CUDA graph enabled",
+    "CUDA_GRAPH_CAPTURE implementation=breakable status=complete",
+    "CUDA_GRAPH_REPLAY implementation=breakable status=observed",
+)
+NATIVE_BACKEND_MARKERS = ("DSpark", "nvfp4_ds_mla", "B12X", "NET/IB")
+REGULAR_FORBIDDEN_MARKERS = (
+    "Breakable CUDA graph enabled",
+    "implementation=breakable",
+    "resolved=breakable",
+    "enforce_eager=true",
+    "Cudagraph is disabled under eager mode",
+    "decode_mode=NONE",
+    "fallback to eager",
+    "fallback to breakable",
+    "Marlin",
+    "emulation",
+)
+BREAKABLE_FORBIDDEN_MARKERS = (
+    "resolved=regular",
+    "enforce_eager=true",
+    "Cudagraph is disabled under eager mode",
+    "decode_mode=NONE",
+    "fallback to eager",
+    "Marlin",
+    "emulation",
+)
 
-def request_json(url: str, payload: dict[str, Any] | None = None, timeout: float = 300) -> dict[str, Any]:
-    data = None if payload is None else json.dumps(payload).encode()
-    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            value = json.loads(response.read().decode())
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"request failed for {url}: {exc}") from exc
-    if not isinstance(value, dict):
-        raise RuntimeError(f"non-object response from {url}")
-    return value
+
+def reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def strict_loads(text: str) -> Any:
+    return json.loads(
+        text,
+        object_pairs_hook=reject_duplicates,
+        parse_constant=lambda value: (_ for _ in ()).throw(
+            ValueError(f"non-finite JSON value: {value}")
+        ),
+    )
+
+
+def validate_finite(value: Any, path: str = "$") -> None:
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"non-finite number at {path}")
+    if isinstance(value, dict):
+        for key, child in value.items():
+            validate_finite(child, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            validate_finite(child, f"{path}[{index}]")
+
+
+def run(command: list[str], *, host: str | None = None, timeout: float = 60) -> str:
+    effective = ["ssh", host, *command] if host else command
+    completed = subprocess.run(
+        effective,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if completed.returncode:
+        raise RuntimeError(
+            f"command failed on {host or 'head'} ({completed.returncode}): "
+            f"{completed.stderr.strip()}"
+        )
+    return completed.stdout
 
 
 def docker_logs(container: str, host: str | None) -> str:
-    command = ["docker", "logs", "--tail", "10000", container]
-    if host:
-        command = ["ssh", host, *command]
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    command = ["docker", "logs", "--tail", "20000", container]
+    effective = ["ssh", host, *command] if host else command
+    completed = subprocess.run(
+        effective,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
     if completed.returncode:
-        raise RuntimeError(f"docker logs failed on {host or 'local'}: {completed.stderr.strip()}")
+        raise RuntimeError(
+            f"docker logs failed on {host or 'head'}: {completed.stderr.strip()}"
+        )
     return completed.stdout + completed.stderr
+
+
+def inspect_object(kind: str, identifier: str, host: str | None) -> dict[str, Any]:
+    output = run(["docker", kind, "inspect", identifier], host=host)
+    value = strict_loads(output)
+    if not isinstance(value, list) or len(value) != 1 or not isinstance(value[0], dict):
+        raise RuntimeError(f"unexpected docker {kind} inspect response")
+    return value[0]
+
+
+def pid1_environment(container: str, host: str | None) -> set[str]:
+    script = (
+        "from pathlib import Path; "
+        "data=Path('/proc/1/environ').read_bytes().split(b'\\0'); "
+        "print('\\n'.join(sorted(x.decode(errors='strict') for x in data if x)))"
+    )
+    output = run(
+        ["docker", "exec", container, "/usr/bin/python3", "-c", script],
+        host=host,
+    )
+    return set(output.splitlines())
+
+
+def request_json(
+    url: str, payload: dict[str, Any] | None = None, timeout: float = 300
+) -> dict[str, Any]:
+    data = None if payload is None else json.dumps(payload, allow_nan=False).encode()
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            value = strict_loads(response.read().decode())
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        json.JSONDecodeError,
+        ValueError,
+    ) as exc:
+        raise RuntimeError(f"request failed for {url}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise RuntimeError(f"non-object response from {url}")
+    validate_finite(value)
+    return value
 
 
 def chat_payload(model: str, prompt: str, max_tokens: int = 64) -> dict[str, Any]:
@@ -46,21 +181,159 @@ def chat_payload(model: str, prompt: str, max_tokens: int = 64) -> dict[str, Any
     }
 
 
+def atomic_write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, indent=2, sort_keys=True, allow_nan=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def marker_hits(logs: str, markers: tuple[str, ...]) -> dict[str, bool]:
+    return {marker: marker.lower() in logs.lower() for marker in markers}
+
+
+def rank_identity(
+    container: str,
+    host: str | None,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    container_inspect = inspect_object("container", container, host)
+    image_id = str(container_inspect.get("Image") or "")
+    image_inspect = inspect_object("image", image_id, host)
+    labels = image_inspect.get("Config", {}).get("Labels") or {}
+    if not isinstance(labels, dict):
+        raise RuntimeError("image labels are not an object")
+    command = " ".join(
+        str(value)
+        for value in (
+            container_inspect.get("Path"),
+            *(container_inspect.get("Args") or []),
+        )
+    )
+    pid_env = pid1_environment(container, host)
+    legacy_entries = sorted(
+        entry for entry in pid_env if entry.startswith("VLLM_USE_BREAKABLE_CUDAGRAPH=")
+    )
+
+    expected_labels = {
+        "org.opencontainers.image.revision": args.expected_source_revision,
+        "io.r0b0tlab.model.revision": args.expected_model_revision,
+        "io.r0b0tlab.vllm.integrated.commit": args.expected_integrated_vllm_commit,
+        "io.r0b0tlab.vllm.package.version": args.expected_vllm_version,
+        "io.r0b0tlab.cudagraph.selector": "native-v1",
+        "io.r0b0tlab.kv-cache.dtype": "nvfp4_ds_mla",
+        "io.r0b0tlab.speculative.method": "dspark",
+        "io.r0b0tlab.speculative.tokens": "6",
+    }
+    mismatched_labels = {
+        key: {"expected": expected, "actual": labels.get(key)}
+        for key, expected in expected_labels.items()
+        if labels.get(key) != expected
+    }
+    expected_config = json.dumps(
+        strict_loads(args.expected_compilation_config),
+        separators=(",", ":"),
+        sort_keys=True,
+        allow_nan=False,
+    )
+    command_compact = command.replace(" ", "")
+    config_present = expected_config.replace(" ", "") in command_compact
+
+    return {
+        "container_id": container_inspect.get("Id"),
+        "image_id": image_id,
+        "image_architecture": image_inspect.get("Architecture"),
+        "source_revision": labels.get("org.opencontainers.image.revision"),
+        "model_revision": labels.get("io.r0b0tlab.model.revision"),
+        "vllm_version": labels.get("io.r0b0tlab.vllm.package.version"),
+        "integrated_vllm_commit": labels.get("io.r0b0tlab.vllm.integrated.commit"),
+        "cudagraph_implementation": args.expected_cudagraph_implementation,
+        "cudagraph_mode": "FULL_AND_PIECEWISE",
+        "enforce_eager": False,
+        "serialized_compilation_config": expected_config,
+        "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
+        "compilation_config_present": config_present,
+        "legacy_selector_pid1_entries": legacy_entries,
+        "label_mismatches": mismatched_labels,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://127.0.0.1:8888")
     parser.add_argument("--model", default="deepseek-v4-flash-dspark")
     parser.add_argument("--container", default="dspark_vllm")
-    parser.add_argument("--worker-host")
+    parser.add_argument("--worker-host", required=True)
+    parser.add_argument("--expected-image-id", required=True)
+    parser.add_argument("--expected-source-revision", required=True)
+    parser.add_argument(
+        "--expected-model-revision",
+        default="9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
+    )
+    parser.add_argument("--expected-integrated-vllm-commit", required=True)
+    parser.add_argument(
+        "--expected-vllm-version",
+        default="0.26.0+dspark.sm121.3",
+    )
+    parser.add_argument("--expected-profile", required=True)
+    parser.add_argument(
+        "--expected-cudagraph-implementation",
+        choices=("regular", "breakable"),
+        default="regular",
+    )
+    parser.add_argument("--expected-compilation-config", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    base = args.base_url.rstrip("/")
     errors: list[str] = []
-    evidence: dict[str, Any] = {}
+    evidence: dict[str, Any] = {
+        "profile": args.expected_profile,
+        "expected_cudagraph_implementation": args.expected_cudagraph_implementation,
+    }
 
     try:
-        models = request_json(f"{base}/v1/models")
+        identities = {
+            "head": rank_identity(args.container, None, args),
+            "worker": rank_identity(args.container, args.worker_host, args),
+        }
+        evidence["runtime_identity"] = identities
+        for rank, identity in identities.items():
+            if identity["image_id"] != args.expected_image_id:
+                errors.append(f"{rank} image ID mismatch")
+            if identity["image_architecture"] != "arm64":
+                errors.append(f"{rank} image architecture is not arm64")
+            if identity["label_mismatches"]:
+                errors.append(f"{rank} image label mismatch")
+            if not identity["compilation_config_present"]:
+                errors.append(f"{rank} command lacks serialized compilation config")
+            if identity["legacy_selector_pid1_entries"]:
+                errors.append(f"{rank} PID 1 retains legacy CUDA-graph selector")
+        if identities["head"]["image_id"] != identities["worker"]["image_id"]:
+            errors.append("rank image IDs disagree")
+        if (
+            identities["head"]["serialized_compilation_config"]
+            != identities["worker"]["serialized_compilation_config"]
+        ):
+            errors.append("rank compilation configurations disagree")
+    except Exception as exc:
+        evidence["runtime_identity"] = None
+        errors.append(f"runtime identity gate failed: {exc}")
+
+    try:
+        models = request_json(f"{args.base_url.rstrip('/')}/v1/models")
         entries = models.get("data") if isinstance(models.get("data"), list) else []
         ids = [entry.get("id") for entry in entries if isinstance(entry, dict)]
         evidence["models"] = {"ids": ids, "entries": entries}
@@ -70,37 +343,59 @@ def main() -> int:
         evidence["models"] = None
         errors.append(str(exc))
 
+    base = args.base_url.rstrip("/")
     try:
         semantic = request_json(
             f"{base}/v1/chat/completions",
-            chat_payload(args.model, "Compute 7 multiplied by 19. Reply with only the number."),
+            chat_payload(
+                args.model,
+                "Compute 7 multiplied by 19. Reply with only the number.",
+            ),
         )
-        content = str(semantic["choices"][0]["message"].get("content") or "").strip()
-        evidence["semantic"] = {"content": content, "pass": content == "133"}
-        if content != "133":
-            errors.append(f"semantic canary expected 133, got {content!r}")
+        choice = semantic["choices"][0]
+        content = str(choice["message"].get("content") or "").strip()
+        finish_reason = choice.get("finish_reason")
+        passed = content == "133" and finish_reason == "stop"
+        evidence["semantic"] = {
+            "content": content,
+            "finish_reason": finish_reason,
+            "pass": passed,
+        }
+        if not passed:
+            errors.append(
+                f"semantic canary expected content='133'/finish_reason='stop', got {content!r}/{finish_reason!r}"
+            )
     except Exception as exc:
         evidence["semantic"] = None
         errors.append(f"semantic canary failed: {exc}")
 
     try:
         tool_payload = chat_payload(args.model, "Use get_weather for Paris.")
-        tool_payload["tools"] = [{
-            "type": "function",
-            "function": {
-                "name": "get_weather",
-                "description": "Return weather for a city",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"city": {"type": "string"}},
-                    "required": ["city"],
+        tool_payload["tools"] = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "description": "Return weather for a city",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"city": {"type": "string"}},
+                        "required": ["city"],
+                    },
                 },
-            },
-        }]
-        tool_payload["tool_choice"] = {"type": "function", "function": {"name": "get_weather"}}
+            }
+        ]
+        tool_payload["tool_choice"] = {
+            "type": "function",
+            "function": {"name": "get_weather"},
+        }
         tool = request_json(f"{base}/v1/chat/completions", tool_payload)
         calls = tool["choices"][0]["message"].get("tool_calls") or []
-        names = [call.get("function", {}).get("name") for call in calls if isinstance(call, dict)]
+        names = [
+            call.get("function", {}).get("name")
+            for call in calls
+            if isinstance(call, dict)
+        ]
         evidence["tool_call"] = {"names": names, "pass": "get_weather" in names}
         if "get_weather" not in names:
             errors.append(f"tool canary did not emit get_weather: {names}")
@@ -113,53 +408,70 @@ def main() -> int:
     prompt = f"{filler}\nSecret code: {needle}\n{filler}\nReply with the secret code only."
     try:
         retrieval = request_json(
-            f"{base}/v1/chat/completions", chat_payload(args.model, prompt, max_tokens=48), timeout=600
+            f"{base}/v1/chat/completions",
+            chat_payload(args.model, prompt, max_tokens=48),
+            timeout=600,
         )
-        content = str(retrieval["choices"][0]["message"].get("content") or "").strip()
-        usage = retrieval.get("usage")
-        evidence["retrieval"] = {"content": content, "usage": usage, "pass": needle in content}
-        if needle not in content:
-            errors.append("retrieval canary did not return the exact code")
+        choice = retrieval["choices"][0]
+        content = str(choice["message"].get("content") or "").strip()
+        finish_reason = choice.get("finish_reason")
+        passed = needle in content and finish_reason == "stop"
+        evidence["retrieval"] = {
+            "content": content,
+            "finish_reason": finish_reason,
+            "usage": retrieval.get("usage"),
+            "pass": passed,
+        }
+        if not passed:
+            errors.append("retrieval canary did not return the exact code naturally")
     except Exception as exc:
         evidence["retrieval"] = None
         errors.append(f"retrieval canary failed: {exc}")
 
     try:
-        head_logs = docker_logs(args.container, None)
-        worker_logs = docker_logs(args.container, args.worker_host) if args.worker_host else ""
-        logs = head_logs + "\n" + worker_logs
-        required = {
-            "dspark": r"DSpark",
-            "nvfp4_kv": r"nvfp4_ds_mla",
-            "native_moe": r"flashinfer_b12x|B12X",
-            "rdma": r"NET/IB|Using network IB",
+        logs_by_rank = {
+            "head": docker_logs(args.container, None),
+            "worker": docker_logs(args.container, args.worker_host),
         }
-        forbidden = {
-            "marlin": r"Using[^\n]*Marlin|moe_backend[^\n]*marlin|MARLIN",
-            "emulation": r"moe_backend[^\n]*emulation|Using[^\n]*emulation",
-            "fallback": r"fall(?:ing)? back to",
-        }
-        required_hits = {name: bool(re.search(pattern, logs, re.I)) for name, pattern in required.items()}
-        forbidden_hits = {name: bool(re.search(pattern, logs, re.I)) for name, pattern in forbidden.items()}
-        evidence["runtime_logs"] = {
-            "required": required_hits,
-            "forbidden": forbidden_hits,
-            "head_log_bytes": len(head_logs),
-            "worker_log_bytes": len(worker_logs),
-        }
-        for name, present in required_hits.items():
-            if not present:
-                errors.append(f"required runtime marker missing: {name}")
-        for name, present in forbidden_hits.items():
-            if present:
-                errors.append(f"forbidden active runtime marker present: {name}")
+        required_markers = (
+            REGULAR_RUNTIME_MARKERS
+            if args.expected_cudagraph_implementation == "regular"
+            else BREAKABLE_RUNTIME_MARKERS
+        ) + NATIVE_BACKEND_MARKERS
+        forbidden_markers = (
+            REGULAR_FORBIDDEN_MARKERS
+            if args.expected_cudagraph_implementation == "regular"
+            else BREAKABLE_FORBIDDEN_MARKERS
+        )
+        runtime_evidence: dict[str, Any] = {}
+        for rank, logs in logs_by_rank.items():
+            required = marker_hits(logs, required_markers)
+            forbidden = marker_hits(logs, forbidden_markers)
+            runtime_evidence[rank] = {
+                "required": required,
+                "forbidden": forbidden,
+                "log_bytes": len(logs.encode()),
+                "log_sha256": hashlib.sha256(logs.encode()).hexdigest(),
+            }
+            for marker, present in required.items():
+                if not present:
+                    errors.append(f"{rank} required runtime marker missing: {marker}")
+            for marker, present in forbidden.items():
+                if present:
+                    errors.append(f"{rank} forbidden runtime marker present: {marker}")
+        evidence["runtime_logs"] = runtime_evidence
     except Exception as exc:
         evidence["runtime_logs"] = None
         errors.append(f"runtime log gate failed: {exc}")
 
-    result = {"schema_version": 1, "status": "PASS" if not errors else "FAIL", "evidence": evidence, "errors": errors}
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n")
+    result = {
+        "schema_version": 2,
+        "status": "PASS" if not errors else "FAIL",
+        "evidence": evidence,
+        "errors": errors,
+    }
+    validate_finite(result)
+    atomic_write_json(args.output, result)
     print(json.dumps({"status": result["status"], "errors": errors}, indent=2))
     return 0 if not errors else 1
 

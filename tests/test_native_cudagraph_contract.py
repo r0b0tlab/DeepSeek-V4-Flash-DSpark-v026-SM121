@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Static contracts for the native, fail-closed CUDA graph selector."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def parse_env(path: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("export "):
+            continue
+        key, value = line.split("=", 1)
+        result[key] = value
+    return result
+
+
+class NativeCUDAGraphContract(unittest.TestCase):
+    def setUp(self) -> None:
+        self.launcher = (ROOT / "scripts/run-dspark-dual-gb10.sh").read_text()
+        self.preflight = (ROOT / "scripts/preflight_capabilities.py").read_text()
+        self.gate = (ROOT / "scripts/runtime_gate.py").read_text()
+        self.production = parse_env(
+            ROOT / "profiles/dspark-r0b0tlab-production.env"
+        )
+
+    def test_production_profile_is_regular_strict_and_k6(self) -> None:
+        self.assertEqual(self.production["ENFORCE_EAGER"], "0")
+        self.assertEqual(self.production["CUDAGRAPH_IMPLEMENTATION"], "regular")
+        self.assertEqual(self.production["CUDAGRAPH_STRICT"], "1")
+        self.assertEqual(self.production["MTP_NUM_TOKENS"], "6")
+        self.assertNotIn("VLLM_USE_BREAKABLE_CUDAGRAPH", self.production)
+
+    def test_breakable_ab_differs_only_by_selector(self) -> None:
+        breakable = parse_env(
+            ROOT / "profiles/dspark-r0b0tlab-breakable-ab.env"
+        )
+        self.assertEqual(breakable["CUDAGRAPH_IMPLEMENTATION"], "breakable")
+        self.assertEqual(breakable["CUDAGRAPH_STRICT"], "1")
+        regular_without_selector = dict(self.production)
+        breakable_without_selector = dict(breakable)
+        regular_without_selector.pop("CUDAGRAPH_IMPLEMENTATION")
+        breakable_without_selector.pop("CUDAGRAPH_IMPLEMENTATION")
+        self.assertEqual(regular_without_selector, breakable_without_selector)
+
+    def test_eager_profile_requires_explicit_opt_in(self) -> None:
+        eager = parse_env(
+            ROOT / "profiles/dspark-r0b0tlab-eager-diagnostic.env"
+        )
+        self.assertEqual(eager["ALLOW_EXPERIMENTAL_PROFILE"], "1")
+        self.assertEqual(eager["ENFORCE_EAGER"], "1")
+        self.assertEqual(eager["CUDAGRAPH_STRICT"], "0")
+
+    def test_one_million_profile_retains_native_contract(self) -> None:
+        long_context = parse_env(ROOT / "profiles/dspark-r0b0tlab-1m.env")
+        self.assertEqual(long_context["MAX_MODEL_LEN"], "1048576")
+        self.assertEqual(long_context["MTP_NUM_TOKENS"], "6")
+        self.assertEqual(long_context["CUDAGRAPH_IMPLEMENTATION"], "regular")
+        self.assertEqual(long_context["CUDAGRAPH_STRICT"], "1")
+        self.assertEqual(long_context["ENFORCE_EAGER"], "0")
+        self.assertNotIn("VLLM_USE_BREAKABLE_CUDAGRAPH", long_context)
+
+    def test_launcher_uses_native_json_not_legacy_env(self) -> None:
+        self.assertIn('CUDAGRAPH_IMPLEMENTATION="${CUDAGRAPH_IMPLEMENTATION:-regular}"', self.launcher)
+        self.assertIn('CUDAGRAPH_STRICT="${CUDAGRAPH_STRICT:-1}"', self.launcher)
+        self.assertIn("COMPILATION_CONFIG_JSON", self.launcher)
+        self.assertIn("cudagraph_implementation", self.launcher)
+        self.assertIn("cudagraph_strict", self.launcher)
+        self.assertIn("--compilation-config '${COMPILATION_CONFIG_JSON}'", self.launcher)
+        self.assertNotRegex(
+            self.launcher,
+            r"-e\s+VLLM_USE_BREAKABLE_CUDAGRAPH|BREAKABLE_CUDAGRAPH=",
+        )
+
+    def test_launcher_has_native_capability_preflight(self) -> None:
+        self.assertIn("NATIVE_CUDAGRAPH_SELECTOR_PRESENT", self.launcher)
+        self.assertIn("preflight_capabilities.py", self.launcher)
+        self.assertIn("CompilationConfig", self.preflight)
+        self.assertIn("selector = CUDAGraphImplementation(args.expected_selector)", self.preflight)
+        self.assertIn("cudagraph_implementation=selector", self.preflight)
+        self.assertIn('strict = args.expected_strict == "1"', self.preflight)
+        self.assertIn("cudagraph_strict=strict", self.preflight)
+
+    def test_launcher_production_fail_closed_contract(self) -> None:
+        self.assertIn("CUDAGRAPH_IMPLEMENTATION", self.launcher)
+        self.assertIn("CUDAGRAPH_STRICT", self.launcher)
+        self.assertRegex(
+            self.launcher,
+            r"CUDAGRAPH_IMPLEMENTATION.*regular",
+        )
+        self.assertRegex(self.launcher, r"CUDAGRAPH_STRICT.*1")
+        self.assertRegex(self.launcher, r"ENFORCE_EAGER.*0")
+
+    def test_runtime_gate_schema_and_required_markers(self) -> None:
+        self.assertRegex(self.gate, r'"schema_version"\s*:\s*2')
+        for marker in (
+            "CUDA_GRAPH_RUNTIME",
+            "requested=regular",
+            "resolved=regular",
+            "breakable=false",
+            "enforce_eager=false",
+            "CUDA_GRAPH_CAPTURE implementation=regular status=complete",
+            "CUDA_GRAPH_REPLAY implementation=regular status=observed",
+            "DSpark",
+            "nvfp4_ds_mla",
+            "B12X",
+            "NET/IB",
+        ):
+            self.assertIn(marker, self.gate)
+
+    def test_runtime_gate_forbids_fallbacks(self) -> None:
+        for marker in (
+            "Breakable CUDA graph enabled",
+            "implementation=breakable",
+            "resolved=breakable",
+            "enforce_eager=true",
+            "Cudagraph is disabled under eager mode",
+            "decode_mode=NONE",
+            "fallback to eager",
+            "fallback to breakable",
+            "Marlin",
+            "emulation",
+        ):
+            self.assertIn(marker, self.gate)
+
+    def test_runtime_gate_records_runtime_identity(self) -> None:
+        for field in (
+            "image_id",
+            "source_revision",
+            "model_revision",
+            "vllm_version",
+            "serialized_compilation_config",
+            "cudagraph_implementation",
+            "cudagraph_mode",
+            "enforce_eager",
+        ):
+            self.assertIn(field, self.gate)
+
+    def test_image_contract_bumps_local_version_and_selector_label(self) -> None:
+        dockerfile = (ROOT / "recipe/Dockerfile.production-knownfix").read_text()
+        self.assertIn("0.26.0+dspark.sm121.3", dockerfile)
+        self.assertIn("io.r0b0tlab.cudagraph.selector", dockerfile)
+        self.assertIn("native-v1", dockerfile)
+        self.assertNotRegex(
+            dockerfile,
+            r"ENV[\s\S]{0,200}VLLM_USE_BREAKABLE_CUDAGRAPH",
+        )
+
+    def test_manifest_is_bound_to_native_integrated_source(self) -> None:
+        manifest = json.loads((ROOT / "recipe/knownfix-manifest.json").read_text())
+        self.assertEqual(manifest["schema_version"], 2)
+        self.assertEqual(manifest["materializer_version"], "2")
+        self.assertEqual(manifest["overlay_version"], "native-cudagraph-v1")
+        self.assertRegex(manifest["integrated_source_commit"], r"^[0-9a-f]{40}$")
+        paths = {entry["path"] for entry in manifest["overlay_files"]}
+        for required in (
+            "vllm/config/compilation.py",
+            "vllm/config/vllm.py",
+            "vllm/compilation/breakable_cudagraph.py",
+            "vllm/v1/cudagraph_dispatcher.py",
+        ):
+            self.assertIn(required, paths)
+
+    def test_profiles_never_contain_legacy_selector(self) -> None:
+        offenders = []
+        for path in (ROOT / "profiles").glob("*.env"):
+            if "VLLM_USE_BREAKABLE_CUDAGRAPH" in path.read_text():
+                offenders.append(path.name)
+        self.assertEqual(offenders, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,10 +6,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
+import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 from typing import Any
+
+MATERIALIZER_VERSION = "2"
+OVERLAY_VERSION = "native-cudagraph-v1"
+UPSTREAM_COMMIT = "568afb3a13806beb53bb2e6bd518269357b237c0"
 
 
 def run(repo: Path, *args: str, binary: bool = False) -> str | bytes:
@@ -31,6 +37,25 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
@@ -42,12 +67,66 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def file_record(source: Path, relative: str, status: str) -> dict[str, Any]:
+    path = source / relative
+    if path.is_symlink():
+        raise SystemExit(f"source diff contains a symlink: {relative}")
+    resolved = path.resolve(strict=True)
+    resolved.relative_to(source)
+    if not resolved.is_file():
+        raise SystemExit(f"source diff is not a regular file: {relative}")
+    return {
+        "path": relative,
+        "status": status,
+        "sha256": sha256(resolved),
+        "bytes": resolved.stat().st_size,
+    }
+
+
+def verify_manifest(
+    source: Path,
+    overlay: Path,
+    manifest: Path,
+    patch: Path,
+) -> None:
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    if payload.get("schema_version") != 2:
+        raise SystemExit("materialized manifest schema mismatch")
+    if payload.get("materializer_version") != MATERIALIZER_VERSION:
+        raise SystemExit("materializer version mismatch")
+    if payload.get("overlay_version") != OVERLAY_VERSION:
+        raise SystemExit("overlay version mismatch")
+    if payload.get("cumulative_patch", {}).get("sha256") != sha256(patch):
+        raise SystemExit("materialized cumulative patch hash mismatch")
+    for entry in payload.get("overlay_files", []):
+        relative = entry["path"]
+        target = overlay / relative
+        if not target.is_file() or target.is_symlink():
+            raise SystemExit(f"materialized overlay file missing or unsafe: {relative}")
+        if sha256(target) != entry["sha256"] or target.stat().st_size != entry["bytes"]:
+            raise SystemExit(f"materialized overlay file identity mismatch: {relative}")
+    for entry in payload.get("source_only_files", []):
+        relative = entry["path"]
+        target = source / relative
+        if sha256(target) != entry["sha256"] or target.stat().st_size != entry["bytes"]:
+            raise SystemExit(f"source-only file identity mismatch: {relative}")
+
+
 def main() -> int:
     args = parse_args()
-    source = args.source.resolve()
+    source = args.source.resolve(strict=True)
+    overlay = args.overlay.resolve()
+    manifest = args.manifest.resolve()
+    patch = args.patch.resolve()
     head = str(run(source, "rev-parse", "HEAD")).strip()
     parent = str(run(source, "rev-parse", args.parent)).strip()
     upstream = str(run(source, "rev-parse", args.upstream)).strip()
+    if upstream != UPSTREAM_COMMIT:
+        raise SystemExit(f"upstream must be {UPSTREAM_COMMIT}, got {upstream}")
+    subprocess.run(
+        ["git", "-C", str(source), "merge-base", "--is-ancestor", upstream, parent],
+        check=True,
+    )
     status = str(run(source, "status", "--porcelain"))
     if status:
         raise SystemExit(f"source worktree is dirty:\n{status}")
@@ -55,37 +134,35 @@ def main() -> int:
     name_status = str(
         run(source, "diff", "--name-status", "--find-renames", f"{parent}..{head}")
     )
-    changed: list[tuple[str, str]] = []
+    overlay_changes: list[tuple[str, str]] = []
+    source_only: list[dict[str, Any]] = []
     for raw in name_status.splitlines():
         fields = raw.split("\t")
         state = fields[0]
-        path = fields[-1]
-        if not path.startswith("vllm/"):
-            continue
+        relative = fields[-1]
         if state.startswith("D"):
-            raise SystemExit(f"thin overlay cannot represent deletion: {path}")
-        changed.append((state, path))
-    if not changed:
+            raise SystemExit(f"materializer cannot represent deletion: {relative}")
+        if relative.startswith("vllm/"):
+            overlay_changes.append((state, relative))
+        elif relative.startswith("tests/"):
+            source_only.append(file_record(source, relative, state))
+        else:
+            raise SystemExit(f"unadmitted non-vLLM/non-test source change: {relative}")
+    if not overlay_changes:
         raise SystemExit("no vLLM files changed after parent")
 
-    if args.overlay.exists():
-        shutil.rmtree(args.overlay)
-    args.overlay.mkdir(parents=True)
+    if overlay.exists():
+        shutil.rmtree(overlay)
+    overlay.mkdir(parents=True)
 
     files: list[dict[str, Any]] = []
-    for state, relative in sorted(changed, key=lambda item: item[1]):
+    for state, relative in sorted(overlay_changes, key=lambda item: item[1]):
         source_path = source / relative
-        target = args.overlay / relative
+        record = file_record(source, relative, state)
+        target = overlay / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source_path, target)
-        files.append(
-            {
-                "path": relative,
-                "status": state,
-                "sha256": sha256(target),
-                "bytes": target.stat().st_size,
-            }
-        )
+        shutil.copy2(source_path, target, follow_symlinks=False)
+        files.append(record)
 
     patch_bytes = run(
         source,
@@ -98,19 +175,21 @@ def main() -> int:
     assert isinstance(patch_bytes, bytes)
     if not patch_bytes.endswith(b"\n"):
         patch_bytes += b"\n"
-    args.patch.parent.mkdir(parents=True, exist_ok=True)
-    args.patch.write_bytes(patch_bytes)
+    atomic_write(patch, patch_bytes)
 
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "materializer_version": MATERIALIZER_VERSION,
+        "overlay_version": OVERLAY_VERSION,
         "upstream_commit": upstream,
         "existing_parent_commit": parent,
         "integrated_source_commit": head,
         "overlay_files": files,
+        "source_only_files": sorted(source_only, key=lambda entry: entry["path"]),
         "cumulative_patch": {
-            "path": str(args.patch),
-            "sha256": sha256(args.patch),
-            "bytes": args.patch.stat().st_size,
+            "path": f"recipe/patches/{patch.name}",
+            "sha256": sha256(patch),
+            "bytes": patch.stat().st_size,
         },
         "known_issue_sources": [
             "vllm#41725",
@@ -125,9 +204,12 @@ def main() -> int:
             "vllm#49930",
         ],
     }
-    args.manifest.parent.mkdir(parents=True, exist_ok=True)
-    args.manifest.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-    print(json.dumps(payload, indent=2, sort_keys=True))
+    manifest_bytes = (
+        json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    ).encode()
+    atomic_write(manifest, manifest_bytes)
+    verify_manifest(source, overlay, manifest, patch)
+    print(json.dumps(payload, indent=2, sort_keys=True, allow_nan=False))
     return 0
 
 

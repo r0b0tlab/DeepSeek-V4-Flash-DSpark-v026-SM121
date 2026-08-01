@@ -2,104 +2,195 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BASE_IMAGE="${BASE_IMAGE:-dspark-r0b0tlab:production-v026-b12x-c1-eager-6a73a93}"
-EXPECTED_PARENT="sha256:a58edeb8f09153b37b8660c6a441a89260d921eb64668a24f429023217659af1"
-IMAGE="${IMAGE:-dspark-r0b0tlab:production-v026-b12x-knownfix}"
-ATTEMPT_ID="${ATTEMPT_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
-OUT="${BUILD_EVIDENCE_DIR:-${HOME}/artifacts/dspark-v026/knownfix-build-${ATTEMPT_ID}}"
-MANIFEST="${ROOT}/recipe/knownfix-manifest.json"
-PATCH="${ROOT}/recipe/patches/vllm-v0.26.0-dspark-sm121.patch"
+BASE_IMAGE="${DSPARK_BASE_IMAGE:-dspark-r0b0tlab:production-v026-b12x-standard-6cbe169}"
+EXPECTED_PARENT_ID="${DSPARK_EXPECTED_PARENT_ID:-sha256:f965f823be2f3ca64aa83e8ff4ce70d8f7118b8a249592ec57fb20f12482d876}"
+OUTPUT_IMAGE="${1:-${DSPARK_OUTPUT_IMAGE:-dspark-r0b0tlab:production-v026-b12x-native-v1}}"
 DOCKERFILE="${ROOT}/recipe/Dockerfile.production-knownfix"
-STATUS_WRITTEN=0
+MANIFEST="${ROOT}/recipe/knownfix-manifest.json"
+PATCH_FILE="${ROOT}/recipe/patches/vllm-v0.26.0-dspark-sm121.patch"
+ARTIFACT_ROOT="${DSPARK_ARTIFACT_ROOT:-${HOME}/artifacts/dspark-v026}"
 
-finish() {
-  local rc="$1"
-  set +e
-  date -u -Is >"${OUT}/ended-at.txt"
-  printf '%s\n' "$rc" >"${OUT}/build.rc"
-  if [[ "$rc" -eq 0 ]]; then
-    date -u -Is >"${OUT}/PASS"
-  else
-    date -u -Is >"${OUT}/FAIL"
-  fi
-  STATUS_WRITTEN=1
-  exit "$rc"
+[[ -f "${DOCKERFILE}" && -f "${MANIFEST}" && -f "${PATCH_FILE}" ]] || {
+  echo "required build input is missing" >&2
+  exit 66
 }
-trap 'rc=$?; if [[ $STATUS_WRITTEN -eq 0 ]]; then finish "$rc"; fi' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+[[ -z "$(git -C "${ROOT}" status --porcelain)" ]] || {
+  echo "wrapper repository must be clean before the immutable build" >&2
+  git -C "${ROOT}" status --short >&2
+  exit 70
+}
+if docker image inspect "${OUTPUT_IMAGE}" >/dev/null 2>&1; then
+  echo "refusing to overwrite existing immutable image tag ${OUTPUT_IMAGE}" >&2
+  exit 73
+fi
 
-mkdir -p "$OUT"
-date -u -Is >"${OUT}/started-at.txt"
-printf '%s\n' "$ATTEMPT_ID" >"${OUT}/attempt-id.txt"
-
-[[ "$(uname -m)" == "aarch64" ]] || { echo "native ARM64 host required" >&2; exit 1; }
-[[ -f "$MANIFEST" && -f "$PATCH" && -f "$DOCKERFILE" ]] || {
-  echo "known-fix inputs are incomplete" >&2
-  exit 1
+SOURCE_REVISION="$(git -C "${ROOT}" rev-parse HEAD)"
+SOURCE_EPOCH="$(git -C "${ROOT}" show -s --format=%ct HEAD)"
+BUILD_UTC="$(date -u -d "@${SOURCE_EPOCH}" +%Y-%m-%dT%H:%M:%SZ)"
+PARENT_ID="$(docker image inspect "${BASE_IMAGE}" --format '{{.Id}}')"
+[[ "${PARENT_ID}" == "${EXPECTED_PARENT_ID}" ]] || {
+  echo "base image ID mismatch: ${PARENT_ID}" >&2
+  exit 65
 }
-actual_parent="$(docker image inspect "$BASE_IMAGE" --format '{{.Id}}')"
-[[ "$actual_parent" == "$EXPECTED_PARENT" ]] || {
-  echo "parent mismatch: $actual_parent" >&2
-  exit 1
-}
-[[ -z "$(git -C "$ROOT" status --porcelain)" ]] || {
-  echo "refusing dirty known-fix build" >&2
-  git -C "$ROOT" status --short >&2
-  exit 1
+[[ "$(docker image inspect "${BASE_IMAGE}" --format '{{.Architecture}}')" == "arm64" ]] || {
+  echo "base image is not arm64" >&2
+  exit 65
 }
 
-revision="$(git -C "$ROOT" rev-parse HEAD)"
-manifest_sha="$(sha256sum "$MANIFEST" | awk '{print $1}')"
-patch_sha="$(sha256sum "$PATCH" | awk '{print $1}')"
-integrated_commit="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["integrated_source_commit"])' "$MANIFEST")"
-cat >"${OUT}/inputs.txt" <<EOF
-attempt_id=${ATTEMPT_ID}
-repository_revision=${revision}
-base_image=${BASE_IMAGE}
-base_image_id=${actual_parent}
-integrated_vllm_commit=${integrated_commit}
-manifest_sha256=${manifest_sha}
-patch_sha256=${patch_sha}
-image=${IMAGE}
-EOF
-sha256sum "$DOCKERFILE" "$MANIFEST" "$PATCH" >"${OUT}/input-sha256.txt"
+readarray -t MANIFEST_VALUES < <(python3 - "${ROOT}" "${MANIFEST}" "${PATCH_FILE}" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
 
-set +e
-docker buildx build \
-  --progress=plain \
-  --platform=linux/arm64 \
-  --load \
-  --tag "$IMAGE" \
-  --file "$DOCKERFILE" \
-  --build-arg "BASE_IMAGE=$BASE_IMAGE" \
-  --build-arg "IMAGE_REVISION=$revision" \
-  --build-arg "INTEGRATED_VLLM_COMMIT=$integrated_commit" \
-  --build-arg "KNOWNFIX_MANIFEST_SHA256=$manifest_sha" \
-  --build-arg "CUMULATIVE_PATCH_SHA256=$patch_sha" \
-  --build-arg "EXPECTED_PARENT_IMAGE_ID=$EXPECTED_PARENT" \
-  "$ROOT" 2>&1 | tee "${OUT}/build.log"
-rc=${PIPESTATUS[0]}
-set -e
-[[ "$rc" -eq 0 ]] || finish "$rc"
+root = Path(sys.argv[1]).resolve(strict=True)
+manifest_path = Path(sys.argv[2]).resolve(strict=True)
+patch_path = Path(sys.argv[3]).resolve(strict=True)
+payload = json.loads(manifest_path.read_text())
+expected = {
+    "schema_version": 2,
+    "materializer_version": "2",
+    "overlay_version": "native-cudagraph-v1",
+    "upstream_commit": "568afb3a13806beb53bb2e6bd518269357b237c0",
+    "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
+}
+for key, value in expected.items():
+    if payload.get(key) != value:
+        raise SystemExit(f"manifest {key} mismatch: {payload.get(key)!r}")
 
-docker image inspect "$IMAGE" >"${OUT}/image-inspect.json"
-docker run --rm --entrypoint python3 "$IMAGE" -c '
-import hashlib, importlib.metadata as m, json, pathlib, vllm
-manifest=pathlib.Path("/opt/r0b0tlab/knownfix-manifest.json")
-site=pathlib.Path("/usr/local/lib/python3.12/dist-packages/nvidia/nccl/lib")
-libs=sorted(site.glob("libnccl.so.2*"))
-assert m.version("vllm") == "0.26.0+dspark.sm121.2"
-assert m.version("nvidia-nccl-cu13") == "2.30.4"
-assert libs
-actual=hashlib.sha256(libs[0].read_bytes()).hexdigest()
-assert actual == "0bf24802ae809c796f216ec2a789c74e3dde8d31ac3c27aa068c8ef67e2436dc", actual
-print(json.dumps({"vllm":vllm.__file__,"nccl":str(libs[0]),"nccl_sha256":actual,"manifest":json.loads(manifest.read_text())},sort_keys=True))
-' >"${OUT}/runtime-source-audit.json"
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-docker run --rm --entrypoint sh "$IMAGE" -c \
-  'readelf -n /usr/local/lib/python3.12/dist-packages/nvidia/nccl/lib/libnccl.so.2 | sed -n "/Build ID/p"' \
-  >"${OUT}/nccl-build-id.txt"
-grep -F '45ccc157' "${OUT}/nccl-build-id.txt" >/dev/null
+for entry in payload.get("overlay_files", []):
+    relative = entry["path"]
+    path = root / "recipe" / "knownfix-overlay" / relative
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"unsafe/missing overlay file: {relative}")
+    if digest(path) != entry["sha256"] or path.stat().st_size != entry["bytes"]:
+        raise SystemExit(f"overlay identity mismatch: {relative}")
+patch = payload.get("cumulative_patch", {})
+if patch.get("path") != "recipe/patches/vllm-v0.26.0-dspark-sm121.patch":
+    raise SystemExit("manifest patch path mismatch")
+if digest(patch_path) != patch.get("sha256") or patch_path.stat().st_size != patch.get("bytes"):
+    raise SystemExit("manifest patch identity mismatch")
+print(payload["integrated_source_commit"])
+print(payload["cumulative_patch"]["sha256"])
+print(digest(manifest_path))
+print(payload["overlay_version"])
+print(payload["materializer_version"])
+PY
+)
+INTEGRATED_VLLM_COMMIT="${MANIFEST_VALUES[0]}"
+PATCH_SHA256="${MANIFEST_VALUES[1]}"
+MANIFEST_SHA256="${MANIFEST_VALUES[2]}"
+OVERLAY_VERSION="${MANIFEST_VALUES[3]}"
+MATERIALIZER_VERSION="${MANIFEST_VALUES[4]}"
 
-finish 0
+export DOCKER_BUILDKIT=1
+SOURCE_DATE_EPOCH="${SOURCE_EPOCH}" docker build \
+  --pull=false \
+  --no-cache \
+  --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
+  --build-arg "SOURCE_REVISION=${SOURCE_REVISION}" \
+  --build-arg "BUILD_UTC=${BUILD_UTC}" \
+  --build-arg "PARENT_IMAGE_ID=${PARENT_ID}" \
+  --build-arg "INTEGRATED_VLLM_COMMIT=${INTEGRATED_VLLM_COMMIT}" \
+  --build-arg "PATCH_SHA256=${PATCH_SHA256}" \
+  --build-arg "MANIFEST_SHA256=${MANIFEST_SHA256}" \
+  --build-arg "OVERLAY_VERSION=${OVERLAY_VERSION}" \
+  --build-arg "MATERIALIZER_VERSION=${MATERIALIZER_VERSION}" \
+  -f "${DOCKERFILE}" \
+  -t "${OUTPUT_IMAGE}" \
+  "${ROOT}"
+
+IMAGE_ID="$(docker image inspect "${OUTPUT_IMAGE}" --format '{{.Id}}')"
+python3 - "${BASE_IMAGE}" "${OUTPUT_IMAGE}" "${SOURCE_REVISION}" \
+  "${PARENT_ID}" "${INTEGRATED_VLLM_COMMIT}" "${PATCH_SHA256}" \
+  "${MANIFEST_SHA256}" <<'PY'
+import json
+import subprocess
+import sys
+
+base, child, source, parent_id, integrated, patch_sha, manifest_sha = sys.argv[1:]
+def inspect(image: str) -> dict:
+    return json.loads(subprocess.check_output(["docker", "image", "inspect", image]))[0]
+parent = inspect(base)
+image = inspect(child)
+if image["Architecture"] != "arm64":
+    raise SystemExit("child image is not arm64")
+parent_layers = parent["RootFS"]["Layers"]
+child_layers = image["RootFS"]["Layers"]
+if child_layers[: len(parent_layers)] != parent_layers:
+    raise SystemExit("child RootFS does not preserve the exact parent prefix")
+if len(child_layers) <= len(parent_layers):
+    raise SystemExit("child image added no release layers")
+labels = image["Config"].get("Labels") or {}
+expected = {
+    "org.opencontainers.image.revision": source,
+    "org.opencontainers.image.base.digest": parent_id,
+    "io.r0b0tlab.vllm.integrated.commit": integrated,
+    "io.r0b0tlab.vllm.upstream.commit": "568afb3a13806beb53bb2e6bd518269357b237c0",
+    "io.r0b0tlab.vllm.package.version": "0.26.0+dspark.sm121.3",
+    "io.r0b0tlab.overlay.version": "native-cudagraph-v1",
+    "io.r0b0tlab.overlay.materializer.version": "2",
+    "io.r0b0tlab.overlay.patch.sha256": patch_sha,
+    "io.r0b0tlab.overlay.manifest.sha256": manifest_sha,
+    "io.r0b0tlab.cudagraph.selector": "native-v1",
+    "io.r0b0tlab.cudagraph.production": "regular",
+    "io.r0b0tlab.model.revision": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
+    "io.r0b0tlab.kv-cache.dtype": "nvfp4_ds_mla",
+    "io.r0b0tlab.moe.backend": "flashinfer-b12x",
+    "io.r0b0tlab.speculative.method": "dspark",
+    "io.r0b0tlab.speculative.tokens": "6",
+    "io.r0b0tlab.parallel.tensor": "2",
+}
+mismatch = {k: (v, labels.get(k)) for k, v in expected.items() if labels.get(k) != v}
+if mismatch:
+    raise SystemExit(f"child image label mismatch: {mismatch}")
+print(f"ROOTFS_PREFIX_PASS parent_layers={len(parent_layers)} child_layers={len(child_layers)}")
+print("OCI_LABELS_PASS")
+PY
+
+docker run --rm --gpus all --entrypoint /usr/bin/python3 "${IMAGE_ID}" \
+  /usr/local/share/dspark/preflight_capabilities.py \
+  --expected-vllm-version 0.26.0+dspark.sm121.3 \
+  --expected-selector regular \
+  --expected-strict 1
+
+docker run --rm --gpus all "${IMAGE_ID}" audit
+
+mkdir -p "${ARTIFACT_ROOT}"
+RECEIPT="${ARTIFACT_ROOT}/native-v1-build-${SOURCE_REVISION}.json"
+python3 - "${RECEIPT}" "${OUTPUT_IMAGE}" "${IMAGE_ID}" "${PARENT_ID}" \
+  "${SOURCE_REVISION}" "${INTEGRATED_VLLM_COMMIT}" "${PATCH_SHA256}" \
+  "${MANIFEST_SHA256}" "${BUILD_UTC}" <<'PY'
+import json
+import os
+from pathlib import Path
+import tempfile
+import sys
+path = Path(sys.argv[1])
+payload = {
+    "schema_version": 1,
+    "image_tag": sys.argv[2],
+    "image_id": sys.argv[3],
+    "parent_image_id": sys.argv[4],
+    "source_revision": sys.argv[5],
+    "integrated_vllm_commit": sys.argv[6],
+    "patch_sha256": sys.argv[7],
+    "manifest_sha256": sys.argv[8],
+    "build_utc": sys.argv[9],
+    "status": "POST_BUILD_AUDIT_PASS",
+}
+path.parent.mkdir(parents=True, exist_ok=True)
+fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+with os.fdopen(fd, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, indent=2, sort_keys=True, allow_nan=False)
+    handle.write("\n")
+    handle.flush()
+    os.fsync(handle.fileno())
+os.replace(temporary, path)
+print(json.dumps(payload, indent=2, sort_keys=True))
+PY
+
+printf 'BUILD_ONCE_PASS image=%s id=%s receipt=%s\n' "${OUTPUT_IMAGE}" "${IMAGE_ID}" "${RECEIPT}"

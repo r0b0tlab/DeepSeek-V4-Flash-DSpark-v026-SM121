@@ -31,6 +31,7 @@ from vllm.compilation.cuda_graph import CUDAGraphStat, CUDAGraphWrapper
 from vllm.compilation.monitor import set_cudagraph_capturing_enabled
 from vllm.config import (
     CompilationMode,
+    CUDAGraphImplementation,
     CUDAGraphMode,
     VllmConfig,
     get_layers_from_vllm_config,
@@ -583,6 +584,7 @@ class GPUModelRunner(
         self.scheduler_config = vllm_config.scheduler_config
         self.speculative_config = vllm_config.speculative_config
         self.observability_config = vllm_config.observability_config
+        self.vllm_config.log_cudagraph_runtime_identity()
 
         model_config = self.model_config
         cache_config = self.cache_config
@@ -5797,7 +5799,7 @@ class GPUModelRunner(
         cudagraph_mode = self.compilation_config.cudagraph_mode
         assert cudagraph_mode is not None
         if (
-            is_breakable_cudagraph_enabled()
+            is_breakable_cudagraph_enabled(self.vllm_config)
             and cudagraph_mode != CUDAGraphMode.NONE
             and not self.parallel_config.use_ubatching
         ):
@@ -5822,6 +5824,25 @@ class GPUModelRunner(
             else:
                 self.model = UBatchWrapper(
                     self.model, self.vllm_config, CUDAGraphMode.NONE, self.device
+                )
+
+        if self.compilation_config.cudagraph_strict:
+            implementation = self.compilation_config.cudagraph_implementation
+            if (
+                implementation is CUDAGraphImplementation.BREAKABLE
+                and not isinstance(self.model, BreakableCUDAGraphWrapper)
+            ):
+                raise ValueError(
+                    "Strict breakable CUDA graph selection did not construct "
+                    "BreakableCUDAGraphWrapper"
+                )
+            if (
+                implementation is CUDAGraphImplementation.REGULAR
+                and isinstance(self.model, BreakableCUDAGraphWrapper)
+            ):
+                raise ValueError(
+                    "Strict regular CUDA graph selection constructed a "
+                    "breakable wrapper"
                 )
 
         get_offloader().post_init()
@@ -7270,6 +7291,20 @@ class GPUModelRunner(
             elapsed_time,
             cuda_graph_size / (1 << 30),
         )
+        implementation = self.compilation_config.cudagraph_implementation
+        if implementation is CUDAGraphImplementation.REGULAR:
+            logger.info(
+                "CUDA_GRAPH_CAPTURE implementation=regular status=complete"
+            )
+        elif implementation is CUDAGraphImplementation.BREAKABLE:
+            logger.info(
+                "CUDA_GRAPH_CAPTURE implementation=breakable status=complete"
+            )
+        else:
+            raise ValueError(
+                "CUDA graph capture completed with unresolved implementation "
+                f"{implementation.value!r}"
+            )
         return cuda_graph_size
 
     def _warmup_and_capture(
