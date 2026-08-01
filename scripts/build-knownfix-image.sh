@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE_IMAGE="${DSPARK_BASE_IMAGE:-dspark-r0b0tlab:production-v026-b12x-standard-6cbe169}"
 EXPECTED_PARENT_ID="${DSPARK_EXPECTED_PARENT_ID:-sha256:f965f823be2f3ca64aa83e8ff4ce70d8f7118b8a249592ec57fb20f12482d876}"
-OUTPUT_IMAGE="${1:-${DSPARK_OUTPUT_IMAGE:-dspark-r0b0tlab:production-v026-b12x-native-v10}}"
+OUTPUT_IMAGE="${1:-${DSPARK_OUTPUT_IMAGE:-dspark-r0b0tlab:production-v026-b12x-native-v10b}}"
 DOCKERFILE="${ROOT}/recipe/Dockerfile.production-knownfix"
 MANIFEST="${ROOT}/recipe/knownfix-manifest.json"
 PATCH_FILE="${ROOT}/recipe/patches/vllm-v0.26.0-dspark-sm121.patch"
@@ -159,7 +159,7 @@ docker run --rm --gpus all --entrypoint /usr/bin/python3 "${IMAGE_ID}" \
 
 RUNTIME_AUDIT_MANIFEST="${ROOT}/recipe/runtime-manifest.vllm-sm121.3.json"
 [[ "$(sha256sum "${RUNTIME_AUDIT_MANIFEST}" | cut -d' ' -f1)" == \
-  "33dc78265e2234949c255096faac30a0aaacdc16f43af4abf04fafd04cdee379" ]]
+  "d175528e7d776331b017b1d0e8d9af9ce877e1181194e73fd71d2122fe63191e" ]]
 docker run --rm --gpus all \
   -v "${RUNTIME_AUDIT_MANIFEST}:/opt/r0b0tlab/runtime-manifest.json:ro" \
   "${IMAGE_ID}" audit

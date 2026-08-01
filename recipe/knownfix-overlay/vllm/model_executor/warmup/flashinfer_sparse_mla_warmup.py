@@ -129,6 +129,13 @@ def _resolve_dsv4_portable_prefill_num_heads(
             "Cannot resolve DeepSeek V4 padded Q-head count from loaded "
             "attention modules"
         )
+    # Portable SM12x FlashMLA prefill pads local<=64 heads to 64 even when
+    # some loaded modules report unpadded local counts (e.g. SM120 FlashInfer
+    # siblings). Always warm both layouts when local heads fit the FlashMLA
+    # 64-head pad rule so fail-closed inference cannot miss stride_q_t.
+    if local_heads <= 64:
+        padded_heads.add(64)
+    padded_heads.add(local_heads)
     ordered = tuple(sorted(padded_heads))
     if any(num_heads < local_heads for num_heads in ordered):
         raise RuntimeError(

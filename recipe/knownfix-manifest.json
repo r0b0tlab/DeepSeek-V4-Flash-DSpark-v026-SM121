@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 430995,
+    "bytes": 431395,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "9a7697ee9a18d8f60f79a88c407f5182f79ed75d8042e9ac00abb3ddd527a907"
+    "sha256": "9332f13b29a786bca69e1be6df5df71a78f91e4f15b707d796f98cf13ae7f776"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "8d6d11112a07b2e68c5d387618e47a813c514727",
+  "integrated_source_commit": "6b437a2c546c19153276e9d0550935021f5c6835",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -57,9 +57,9 @@
       "status": "M"
     },
     {
-      "bytes": 16008,
+      "bytes": 16398,
       "path": "vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py",
-      "sha256": "f8dce16ec8204b6cf5216f0d8f95dcf09d3308b0af26246d6871c74e40da0e3f",
+      "sha256": "4d3a96e22854cdccddf870651692dfba46b1c5c6cedf4a8f7183ee2ebe312a72",
       "status": "M"
     },
     {
@@ -181,9 +181,9 @@
       "status": "M"
     },
     {
-      "bytes": 3709,
+      "bytes": 3712,
       "path": "tests/model_executor/test_flashinfer_sparse_mla_warmup.py",
-      "sha256": "f2fd409c5b3fc2d5918dd73998235f4a272a678e0e36f83a678e85b5dc759104",
+      "sha256": "b28aaf401e02a76d7340dda598cfb7fae5e11e20dd43adcb4589f57a10694421",
       "status": "A"
     },
     {

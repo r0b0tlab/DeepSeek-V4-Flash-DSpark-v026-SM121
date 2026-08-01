@@ -135,10 +135,10 @@ esac
 }
 
 case "${CUDAGRAPH_IMPLEMENTATION}:${CUDAGRAPH_STRICT}" in
-  regular:1) COMPILATION_CONFIG_JSON='{"cudagraph_implementation":"regular","cudagraph_strict":true}' ;;
-  breakable:1) COMPILATION_CONFIG_JSON='{"cudagraph_implementation":"breakable","cudagraph_strict":true}' ;;
-  regular:0) COMPILATION_CONFIG_JSON='{"cudagraph_implementation":"regular","cudagraph_strict":false}' ;;
-  breakable:0) COMPILATION_CONFIG_JSON='{"cudagraph_implementation":"breakable","cudagraph_strict":false}' ;;
+  regular:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"regular","cudagraph_strict":true}' ;;
+  breakable:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"breakable","cudagraph_strict":true}' ;;
+  regular:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"regular","cudagraph_strict":false}' ;;
+  breakable:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"breakable","cudagraph_strict":false}' ;;
   *) fail "unsupported CUDA graph selector/strictness pair" ;;
 esac
 

@@ -539,7 +539,7 @@ index 0000000000000000000000000000000000000000..7c6924e1573c50b5261959e8a90b090e
 +    assert deep_gemm_warmup._count_warmup_iterations(model, 3) == 3
 diff --git a/tests/model_executor/test_flashinfer_sparse_mla_warmup.py b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..ae84e0d7eda377f2b8798edcb60f5b5044f282b1
+index 0000000000000000000000000000000000000000..a9ffedbd36429284cf482c0481ac45adc40d6dec
 --- /dev/null
 +++ b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
 @@ -0,0 +1,125 @@
@@ -613,7 +613,7 @@ index 0000000000000000000000000000000000000000..ae84e0d7eda377f2b8798edcb60f5b50
 +
 +
 +def test_portable_prefill_warmup_uses_runtime_padded_heads() -> None:
-+    assert _resolve_dsv4_portable_prefill_num_heads(_runner(32, 32)) == (32,)
++    assert _resolve_dsv4_portable_prefill_num_heads(_runner(32, 32)) == (32, 64)
 +
 +
 +def test_portable_prefill_warmup_accepts_multiple_head_layouts() -> None:
@@ -3417,7 +3417,7 @@ index 6ca8c94fff0a59a0e9b814ca53f673992c3b12ca..6cb73f53196651b58555f9dc0284a567
  
  def _warmup_hc_head(
 diff --git a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
-index 80dfd51996148282f6466d2885e8506b84bb169a..1f02c975a363d410ed43ea68c0be8fda7503f3a9 100644
+index 80dfd51996148282f6466d2885e8506b84bb169a..eb50b5512dff503c437fa671d6fb2519f0025bb5 100644
 --- a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
 +++ b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
 @@ -2,6 +2,7 @@
@@ -3428,7 +3428,7 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..1f02c975a363d410ed43ea68c0be8fda
  from typing import TYPE_CHECKING, cast
  
  import torch
-@@ -82,6 +83,62 @@ def _uses_v2_model_runner(runner: "GPUModelRunner") -> bool:
+@@ -82,6 +83,69 @@ def _uses_v2_model_runner(runner: "GPUModelRunner") -> bool:
      return bool(getattr(vllm_config, "use_v2_model_runner", False))
  
  
@@ -3478,6 +3478,13 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..1f02c975a363d410ed43ea68c0be8fda
 +            "Cannot resolve DeepSeek V4 padded Q-head count from loaded "
 +            "attention modules"
 +        )
++    # Portable SM12x FlashMLA prefill pads local<=64 heads to 64 even when
++    # some loaded modules report unpadded local counts (e.g. SM120 FlashInfer
++    # siblings). Always warm both layouts when local heads fit the FlashMLA
++    # 64-head pad rule so fail-closed inference cannot miss stride_q_t.
++    if local_heads <= 64:
++        padded_heads.add(64)
++    padded_heads.add(local_heads)
 +    ordered = tuple(sorted(padded_heads))
 +    if any(num_heads < local_heads for num_heads in ordered):
 +        raise RuntimeError(
@@ -3491,7 +3498,7 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..1f02c975a363d410ed43ea68c0be8fda
  def _run_flashinfer_sparse_mla_decode_autotune(
      worker: "Worker",
      num_tokens: int,
-@@ -206,6 +263,105 @@ def _deepseek_v4_sparse_mla_decode_autotune(
+@@ -206,6 +270,105 @@ def _deepseek_v4_sparse_mla_decode_autotune(
      )
  
  
@@ -3597,7 +3604,7 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..1f02c975a363d410ed43ea68c0be8fda
  def flashinfer_sparse_mla_decode_autotune_warmup(worker: "Worker") -> None:
      """Autotune generic FlashInfer sparse MLA decode when selected."""
      runner = worker.model_runner
-@@ -253,3 +409,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
+@@ -253,3 +416,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
                  force_attention=True,
                  create_mixed_batch=True,
              )
