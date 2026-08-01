@@ -50,6 +50,27 @@ class NativeCUDAGraphContract(unittest.TestCase):
         breakable_without_selector.pop("CUDAGRAPH_IMPLEMENTATION")
         self.assertEqual(regular_without_selector, breakable_without_selector)
 
+    def test_optimization_candidates_each_change_one_variable(self) -> None:
+        cases = {
+            "dspark-r0b0tlab-throughput-candidate.env": (
+                "PERFORMANCE_MODE",
+                "throughput",
+            ),
+            "dspark-r0b0tlab-interactivity-candidate.env": (
+                "PERFORMANCE_MODE",
+                "interactivity",
+            ),
+            "dspark-r0b0tlab-o3-candidate.env": ("OPTIMIZATION_LEVEL", "3"),
+        }
+        for name, (changed_key, expected_value) in cases.items():
+            candidate = parse_env(ROOT / "profiles" / name)
+            changes = {
+                key: value
+                for key, value in candidate.items()
+                if self.production.get(key) != value
+            }
+            self.assertEqual(changes, {changed_key: expected_value})
+
     def test_eager_profile_requires_explicit_opt_in(self) -> None:
         eager = parse_env(
             ROOT / "profiles/dspark-r0b0tlab-eager-diagnostic.env"
@@ -143,6 +164,10 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "runtime_audit_manifest_sha256",
             "runtime_audit_manifest_read_only",
             "--expected-runtime-audit-manifest-sha256",
+            "optimization_level_present",
+            "performance_mode_present",
+            "--expected-optimization-level",
+            "--expected-performance-mode",
         ):
             self.assertIn(field, self.gate)
 

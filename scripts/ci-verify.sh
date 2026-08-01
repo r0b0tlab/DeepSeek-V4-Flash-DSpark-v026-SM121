@@ -58,6 +58,9 @@ required_files=(
   profiles/dspark-r0b0tlab-c1-300k-knownfix.env
   profiles/dspark-r0b0tlab-eager-diagnostic.env
   profiles/dspark-r0b0tlab-1m.env
+  profiles/dspark-r0b0tlab-throughput-candidate.env
+  profiles/dspark-r0b0tlab-interactivity-candidate.env
+  profiles/dspark-r0b0tlab-o3-candidate.env
 )
 for path in "${required_files[@]}"; do
   [[ -f "${path}" ]] || fail "missing required release file: ${path}"

@@ -60,8 +60,9 @@ fail() {
 [[ "${KV_CACHE_DTYPE}" == "nvfp4_ds_mla" ]] || fail "KV_CACHE_DTYPE must remain nvfp4_ds_mla"
 [[ "${MOE_BACKEND}" == "flashinfer_b12x" ]] || fail "MOE_BACKEND must remain flashinfer_b12x"
 [[ "${SPEC_TOKENS}" == "6" ]] || fail "MTP_NUM_TOKENS must remain K=6"
-[[ "${OPTIMIZATION_LEVEL}" == "2" ]] || fail "OPTIMIZATION_LEVEL must remain 2"
-[[ "${PERFORMANCE_MODE}" == "balanced" ]] || fail "PERFORMANCE_MODE must remain balanced"
+[[ "${OPTIMIZATION_LEVEL}" =~ ^(2|3)$ ]] || fail "OPTIMIZATION_LEVEL must be 2 or 3"
+[[ "${PERFORMANCE_MODE}" =~ ^(balanced|throughput|interactivity)$ ]] \
+  || fail "PERFORMANCE_MODE must be balanced, throughput, or interactivity"
 [[ "${ENABLE_FLASHINFER_AUTOTUNE}" == "1" ]] || fail "FlashInfer autotuning must remain enabled"
 [[ "${JIT_MONITOR_MODE}" =~ ^(warn|error)$ ]] || fail "JIT_MONITOR_MODE must be warn or error"
 [[ "${ENFORCE_EAGER}" =~ ^[01]$ ]] || fail "ENFORCE_EAGER must be 0 or 1"

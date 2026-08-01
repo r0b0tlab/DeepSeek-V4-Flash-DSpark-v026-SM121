@@ -274,6 +274,10 @@ def rank_identity(
     )
     command_compact = command.replace(" ", "")
     config_present = expected_config.replace(" ", "") in command_compact
+    optimization_present = (
+        f"--optimization-level {args.expected_optimization_level}" in command
+    )
+    performance_present = f"--performance-mode {args.expected_performance_mode}" in command
 
     return {
         "container_id": container_inspect.get("Id"),
@@ -289,6 +293,10 @@ def rank_identity(
         "serialized_compilation_config": expected_config,
         "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
         "compilation_config_present": config_present,
+        "optimization_level": args.expected_optimization_level,
+        "optimization_level_present": optimization_present,
+        "performance_mode": args.expected_performance_mode,
+        "performance_mode_present": performance_present,
         "legacy_selector_pid1_entries": legacy_entries,
         "runtime_audit_manifest_sha256": audit_manifest_sha256,
         "runtime_audit_manifest_read_only": audit_mount_read_only,
@@ -321,6 +329,12 @@ def main() -> int:
     )
     parser.add_argument("--expected-compilation-config", required=True)
     parser.add_argument("--expected-runtime-audit-manifest-sha256", required=True)
+    parser.add_argument("--expected-optimization-level", choices=("2", "3"), required=True)
+    parser.add_argument(
+        "--expected-performance-mode",
+        choices=("balanced", "throughput", "interactivity"),
+        required=True,
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
@@ -345,6 +359,10 @@ def main() -> int:
                 errors.append(f"{rank} image label mismatch")
             if not identity["compilation_config_present"]:
                 errors.append(f"{rank} command lacks serialized compilation config")
+            if not identity["optimization_level_present"]:
+                errors.append(f"{rank} command lacks expected optimization level")
+            if not identity["performance_mode_present"]:
+                errors.append(f"{rank} command lacks expected performance mode")
             if identity["legacy_selector_pid1_entries"]:
                 errors.append(f"{rank} PID 1 retains legacy CUDA-graph selector")
             if (
