@@ -165,7 +165,7 @@ docker run --rm --gpus all \
   "${IMAGE_ID}" audit
 
 mkdir -p "${ARTIFACT_ROOT}"
-RECEIPT="${ARTIFACT_ROOT}/native-v4-build-${SOURCE_REVISION}.json"
+RECEIPT="${ARTIFACT_ROOT}/native-v5-build-${SOURCE_REVISION}.json"
 python3 - "${RECEIPT}" "${OUTPUT_IMAGE}" "${IMAGE_ID}" "${PARENT_ID}" \
   "${SOURCE_REVISION}" "${INTEGRATED_VLLM_COMMIT}" "${PATCH_SHA256}" \
   "${MANIFEST_SHA256}" "${BUILD_UTC}" <<'PY'
