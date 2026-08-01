@@ -539,18 +539,20 @@ index 0000000000000000000000000000000000000000..7c6924e1573c50b5261959e8a90b090e
 +    assert deep_gemm_warmup._count_warmup_iterations(model, 3) == 3
 diff --git a/tests/model_executor/test_flashinfer_sparse_mla_warmup.py b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..e3a8a69645ba1478a3593430b9dc7bbac1b69e39
+index 0000000000000000000000000000000000000000..e7c8a069951121879b5361e5d670b44f012edeeb
 --- /dev/null
 +++ b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,94 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 +
 +from types import SimpleNamespace
++from typing import Any
 +
 +import pytest
 +
 +from vllm.model_executor.warmup.flashinfer_sparse_mla_warmup import (
++    _DSV4_PORTABLE_PREFILL_WARM_SHAPES,
 +    _resolve_dsv4_portable_prefill_num_heads,
 +)
 +
@@ -563,7 +565,7 @@ index 0000000000000000000000000000000000000000..e3a8a69645ba1478a3593430b9dc7bba
 +        return iter(self._modules)
 +
 +
-+def _runner(*padded_heads: int):
++def _runner(*padded_heads: int) -> Any:
 +    modules = [
 +        SimpleNamespace(
 +            n_local_heads=32,
@@ -598,6 +600,43 @@ index 0000000000000000000000000000000000000000..e3a8a69645ba1478a3593430b9dc7bba
 +def test_portable_prefill_warmup_rejects_heterogeneous_attention_layouts() -> None:
 +    with pytest.raises(RuntimeError, match="inconsistent padded Q-head counts"):
 +        _resolve_dsv4_portable_prefill_num_heads(_runner(32, 64))
++
++
++def test_portable_prefill_warmup_rejects_padding_below_tp_local_heads() -> None:
++    with pytest.raises(RuntimeError, match="below local heads 32"):
++        _resolve_dsv4_portable_prefill_num_heads(_runner(16))
++
++
++def test_portable_prefill_warmup_rejects_nondivisible_global_heads() -> None:
++    runner = _runner(32)
++    runner.vllm_config.model_config.hf_config.num_attention_heads = 65
++    with pytest.raises(RuntimeError, match="not divisible by TP=2"):
++        _resolve_dsv4_portable_prefill_num_heads(runner)
++
++
++def _triton_scalar_specialization_class(value: int) -> str:
++    if value == 1:
++        return "equal_one"
++    if value % 16 == 0:
++        return "divisible_16"
++    return "unaligned"
++
++
++def test_portable_prefill_warmup_covers_runtime_scalar_specializations() -> None:
++    classes = {
++        (
++            _triton_scalar_specialization_class(num_candidates),
++            _triton_scalar_specialization_class(num_kv_rows),
++        )
++        for _, num_candidates, num_kv_rows in _DSV4_PORTABLE_PREFILL_WARM_SHAPES
++    }
++    assert {
++        ("divisible_16", "divisible_16"),
++        ("unaligned", "unaligned"),
++        ("unaligned", "divisible_16"),
++        ("equal_one", "equal_one"),
++        ("equal_one", "unaligned"),
++    } <= classes
 diff --git a/tests/model_executor/test_mhc_compile_backend_resolution.py b/tests/model_executor/test_mhc_compile_backend_resolution.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..105ca80e79a46ab327819b42aefeba44665dc740
@@ -3347,7 +3386,7 @@ index 6ca8c94fff0a59a0e9b814ca53f673992c3b12ca..6cb73f53196651b58555f9dc0284a567
  
  def _warmup_hc_head(
 diff --git a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
-index 80dfd51996148282f6466d2885e8506b84bb169a..a8111877cc521f36f4975a7c78b73055949fa971 100644
+index 80dfd51996148282f6466d2885e8506b84bb169a..89d3d49eb6f1116e63f087ce66967dc7be5c2fb5 100644
 --- a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
 +++ b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
 @@ -82,6 +82,49 @@ def _uses_v2_model_runner(runner: "GPUModelRunner") -> bool:
@@ -3400,13 +3439,23 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..a8111877cc521f36f4975a7c78b73055
  def _run_flashinfer_sparse_mla_decode_autotune(
      worker: "Worker",
      num_tokens: int,
-@@ -206,6 +249,90 @@ def _deepseek_v4_sparse_mla_decode_autotune(
+@@ -206,6 +249,100 @@ def _deepseek_v4_sparse_mla_decode_autotune(
      )
  
  
 +_DSV4_PORTABLE_PREFILL_WARM_SHAPES = (
 +    # tokens, num_candidates, num_kv_rows
-+    (1, 512, 1024),
++    # Triton specializes non-constexpr integer arguments on equal-to-one and
++    # divisible-by-16 attributes. The production chunk planner can emit every
++    # reachable (candidate-width, flattened-KV-row) class below, so warm each
++    # class explicitly before the fail-closed JIT monitor is armed.
++    (1, 512, 1024),  # divisible_16, divisible_16
++    (1, 22, 22),  # unaligned, unaligned
++    (2, 8, 16),  # unaligned, divisible_16
++    (1, 1, 1),  # equal_one, equal_one
++    (2, 1, 2),  # equal_one, unaligned
++    # Retain representative production widths as execution coverage even
++    # though they share the divisible-by-16 Triton specialization class.
 +    (16, 512, 2048),
 +    (16, 640, 2048),  # topk + window
 +    (256, 2048, 4096),
@@ -3491,7 +3540,7 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..a8111877cc521f36f4975a7c78b73055
  def flashinfer_sparse_mla_decode_autotune_warmup(worker: "Worker") -> None:
      """Autotune generic FlashInfer sparse MLA decode when selected."""
      runner = worker.model_runner
-@@ -253,3 +380,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
+@@ -253,3 +390,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
                  force_attention=True,
                  create_mixed_batch=True,
              )

@@ -251,7 +251,17 @@ def _deepseek_v4_sparse_mla_decode_autotune(
 
 _DSV4_PORTABLE_PREFILL_WARM_SHAPES = (
     # tokens, num_candidates, num_kv_rows
-    (1, 512, 1024),
+    # Triton specializes non-constexpr integer arguments on equal-to-one and
+    # divisible-by-16 attributes. The production chunk planner can emit every
+    # reachable (candidate-width, flattened-KV-row) class below, so warm each
+    # class explicitly before the fail-closed JIT monitor is armed.
+    (1, 512, 1024),  # divisible_16, divisible_16
+    (1, 22, 22),  # unaligned, unaligned
+    (2, 8, 16),  # unaligned, divisible_16
+    (1, 1, 1),  # equal_one, equal_one
+    (2, 1, 2),  # equal_one, unaligned
+    # Retain representative production widths as execution coverage even
+    # though they share the divisible-by-16 Triton specialization class.
     (16, 512, 2048),
     (16, 640, 2048),  # topk + window
     (256, 2048, 4096),
