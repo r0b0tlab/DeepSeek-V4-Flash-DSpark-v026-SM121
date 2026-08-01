@@ -6,10 +6,10 @@
   },
   "overlay": {
     "manifest_path": "recipe/knownfix-manifest.json",
-    "manifest_sha256": "943f0b880ede7fe909cf15cf45a2fa04a2f0b51196435c2b36d9064e741d8fdf",
+    "manifest_sha256": "9e610361b88246a1f031f4de4e42618f2f3a1ef3d458fb9f4cf9803d3a51e465",
     "materializer_version": "2",
     "patch_path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "patch_sha256": "3bf113af0b62605a2d42823ae358f8de56353d6367ddb50aa36283ab2f60c1c6",
+    "patch_sha256": "9c51ce30fe262c2220ab8e498917b8267f48302c137caf7ba45a0ba670c35487",
     "version": "native-cudagraph-v1"
   },
   "parent_image": {
@@ -28,7 +28,7 @@
       "qualification_scope": "package-version, integrated-source, cumulative-patch, compile-safe-stream-policy",
       "qualified_vllm_version": "0.26.0+dspark.sm121.3",
       "read_only_container_path": "/opt/r0b0tlab/runtime-manifest.json",
-      "sha256": "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140"
+      "sha256": "d43b6ed9f6af524518ea69a75a9adf6aee83c23beac2fe0ec7cd49f527ded12a"
     },
     "cudagraph_selector_capability": "native-v1",
     "cudagraph_strict": true,
@@ -43,7 +43,7 @@
   "schema_version": 2,
   "vllm": {
     "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-    "integrated_commit": "b899967182939e55303b3158e1cc88f51990a2b4",
+    "integrated_commit": "db46c94142702933365e1493f9829679014bfc44",
     "package_version": "0.26.0+dspark.sm121.3",
     "repository": "https://github.com/vllm-project/vllm.git",
     "tag": "v0.26.0",

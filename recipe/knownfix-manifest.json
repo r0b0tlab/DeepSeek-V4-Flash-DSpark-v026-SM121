@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 422852,
+    "bytes": 426807,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "3bf113af0b62605a2d42823ae358f8de56353d6367ddb50aa36283ab2f60c1c6"
+    "sha256": "9c51ce30fe262c2220ab8e498917b8267f48302c137caf7ba45a0ba670c35487"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "b899967182939e55303b3158e1cc88f51990a2b4",
+  "integrated_source_commit": "db46c94142702933365e1493f9829679014bfc44",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -54,6 +54,12 @@
       "bytes": 22456,
       "path": "vllm/model_executor/kernels/mhc/tilelang.py",
       "sha256": "5aee4473646776e3ec1e471304d9214f2ee333a27e809f7e7902716531855049",
+      "status": "M"
+    },
+    {
+      "bytes": 14212,
+      "path": "vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py",
+      "sha256": "79426b91da2526120eb68d9777dd5796842847600cf2f30aeededf092d5d16e8",
       "status": "M"
     },
     {
@@ -173,6 +179,12 @@
       "path": "tests/kernels/test_fused_inv_rope_fp8_quant.py",
       "sha256": "8ce4bdebe546361a37cb03381538f8701976e5cf4a8d6b0c8a879db0de038740",
       "status": "M"
+    },
+    {
+      "bytes": 1633,
+      "path": "tests/model_executor/test_flashinfer_sparse_mla_warmup.py",
+      "sha256": "3bdee8dde523ed4b2cb378b2cad410ba1366688f5bfdb46d55ea50c9059b5bf5",
+      "status": "A"
     },
     {
       "bytes": 5752,

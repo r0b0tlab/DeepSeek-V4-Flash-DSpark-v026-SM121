@@ -537,6 +537,67 @@ index 0000000000000000000000000000000000000000..7c6924e1573c50b5261959e8a90b090e
 +    )
 +
 +    assert deep_gemm_warmup._count_warmup_iterations(model, 3) == 3
+diff --git a/tests/model_executor/test_flashinfer_sparse_mla_warmup.py b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3a8a69645ba1478a3593430b9dc7bbac1b69e39
+--- /dev/null
++++ b/tests/model_executor/test_flashinfer_sparse_mla_warmup.py
+@@ -0,0 +1,55 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++
++from types import SimpleNamespace
++
++import pytest
++
++from vllm.model_executor.warmup.flashinfer_sparse_mla_warmup import (
++    _resolve_dsv4_portable_prefill_num_heads,
++)
++
++
++class _FakeModel:
++    def __init__(self, modules: list[SimpleNamespace]) -> None:
++        self._modules = modules
++
++    def modules(self):
++        return iter(self._modules)
++
++
++def _runner(*padded_heads: int):
++    modules = [
++        SimpleNamespace(
++            n_local_heads=32,
++            padded_heads=value,
++            head_dim=512,
++        )
++        for value in padded_heads
++    ]
++    return SimpleNamespace(
++        model=_FakeModel(modules),
++        vllm_config=SimpleNamespace(
++            model_config=SimpleNamespace(
++                hf_config=SimpleNamespace(
++                    num_attention_heads=64,
++                    head_dim=512,
++                )
++            ),
++            parallel_config=SimpleNamespace(tensor_parallel_size=2),
++        ),
++    )
++
++
++def test_portable_prefill_warmup_uses_runtime_padded_heads() -> None:
++    assert _resolve_dsv4_portable_prefill_num_heads(_runner(32, 32)) == 32
++
++
++def test_portable_prefill_warmup_rejects_missing_attention_layout() -> None:
++    with pytest.raises(RuntimeError, match="padded Q-head count"):
++        _resolve_dsv4_portable_prefill_num_heads(_runner())
++
++
++def test_portable_prefill_warmup_rejects_heterogeneous_attention_layouts() -> None:
++    with pytest.raises(RuntimeError, match="inconsistent padded Q-head counts"):
++        _resolve_dsv4_portable_prefill_num_heads(_runner(32, 64))
 diff --git a/tests/model_executor/test_mhc_compile_backend_resolution.py b/tests/model_executor/test_mhc_compile_backend_resolution.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..105ca80e79a46ab327819b42aefeba44665dc740
@@ -3286,21 +3347,71 @@ index 6ca8c94fff0a59a0e9b814ca53f673992c3b12ca..6cb73f53196651b58555f9dc0284a567
  
  def _warmup_hc_head(
 diff --git a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
-index 80dfd51996148282f6466d2885e8506b84bb169a..e8b75dc5a481a36f3639a9e7147ada02b25787e4 100644
+index 80dfd51996148282f6466d2885e8506b84bb169a..a8111877cc521f36f4975a7c78b73055949fa971 100644
 --- a/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
 +++ b/vllm/model_executor/warmup/flashinfer_sparse_mla_warmup.py
-@@ -206,6 +206,87 @@ def _deepseek_v4_sparse_mla_decode_autotune(
+@@ -82,6 +82,49 @@ def _uses_v2_model_runner(runner: "GPUModelRunner") -> bool:
+     return bool(getattr(vllm_config, "use_v2_model_runner", False))
+ 
+ 
++def _resolve_dsv4_portable_prefill_num_heads(runner: "GPUModelRunner") -> int:
++    model = getattr(runner, "model", None)
++    if model is None:
++        raise RuntimeError("Cannot resolve DeepSeek V4 padded Q-head count: no model")
++
++    config = runner.vllm_config
++    hf_config = config.model_config.hf_config
++    tp_size = int(config.parallel_config.tensor_parallel_size)
++    global_heads = int(hf_config.num_attention_heads)
++    if global_heads % tp_size != 0:
++        raise RuntimeError(
++            f"DeepSeek V4 attention heads {global_heads} are not divisible "
++            f"by TP={tp_size}"
++        )
++    local_heads = global_heads // tp_size
++    head_dim = int(hf_config.head_dim)
++    padded_heads = {
++        int(module.padded_heads)
++        for module in model.modules()
++        if getattr(module, "n_local_heads", None) == local_heads
++        and getattr(module, "head_dim", None) == head_dim
++        and getattr(module, "padded_heads", None) is not None
++    }
++    if not padded_heads:
++        raise RuntimeError(
++            "Cannot resolve DeepSeek V4 padded Q-head count from loaded "
++            "attention modules"
++        )
++    if len(padded_heads) != 1:
++        raise RuntimeError(
++            "DeepSeek V4 attention modules expose inconsistent padded Q-head counts: "
++            f"{sorted(padded_heads)}"
++        )
++
++    num_heads = padded_heads.pop()
++    if num_heads < local_heads:
++        raise RuntimeError(
++            f"DeepSeek V4 padded Q-head count {num_heads} is below local heads "
++            f"{local_heads}"
++        )
++    return num_heads
++
++
+ def _run_flashinfer_sparse_mla_decode_autotune(
+     worker: "Worker",
+     num_tokens: int,
+@@ -206,6 +249,90 @@ def _deepseek_v4_sparse_mla_decode_autotune(
      )
  
  
 +_DSV4_PORTABLE_PREFILL_WARM_SHAPES = (
-+    # tokens, heads, num_candidates, num_kv_rows
-+    (1, 64, 512, 1024),
-+    (16, 64, 512, 2048),
-+    (16, 64, 640, 2048),  # topk + window
-+    (256, 64, 2048, 4096),
-+    (1024, 64, 16384 + 512, 32768),
-+    (16, 64, 16384 + 4096 + 128, 65536),  # long c4a-style chunk_M
++    # tokens, num_candidates, num_kv_rows
++    (1, 512, 1024),
++    (16, 512, 2048),
++    (16, 640, 2048),  # topk + window
++    (256, 2048, 4096),
++    (1024, 16384 + 512, 32768),
++    (16, 16384 + 4096 + 128, 65536),  # long c4a-style chunk_M
 +)
 +
 +
@@ -3327,15 +3438,18 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..e8b75dc5a481a36f3639a9e7147ada02
 +    d_qk = 576  # DSv4 sparse MLA qk is NoPE512 + RoPE64
 +    d_v = 512
 +    sm_scale = float(head_dim**-0.5)
++    num_heads = _resolve_dsv4_portable_prefill_num_heads(runner)
 +    warmed = 0
 +    logger.info(
-+        "Warming portable sparse-MLA accumulate kernels on %s (d_qk=%s, scale=%s).",
++        "Warming portable sparse-MLA accumulate kernels on %s "
++        "(heads=%s, d_qk=%s, scale=%s).",
 +        device,
++        num_heads,
 +        d_qk,
 +        sm_scale,
 +    )
 +    with torch.inference_mode():
-+        for num_tokens, num_heads, num_candidates, num_kv_rows in (
++        for num_tokens, num_candidates, num_kv_rows in (
 +            _DSV4_PORTABLE_PREFILL_WARM_SHAPES
 +        ):
 +            q = torch.empty(
@@ -3377,7 +3491,7 @@ index 80dfd51996148282f6466d2885e8506b84bb169a..e8b75dc5a481a36f3639a9e7147ada02
  def flashinfer_sparse_mla_decode_autotune_warmup(worker: "Worker") -> None:
      """Autotune generic FlashInfer sparse MLA decode when selected."""
      runner = worker.model_runner
-@@ -253,3 +334,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
+@@ -253,3 +380,28 @@ def deepseek_v4_sparse_mla_attention_warmup(worker: "Worker") -> None:
                  force_attention=True,
                  create_mixed_batch=True,
              )

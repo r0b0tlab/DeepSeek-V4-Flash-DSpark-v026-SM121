@@ -159,7 +159,7 @@ docker run --rm --gpus all --entrypoint /usr/bin/python3 "${IMAGE_ID}" \
 
 RUNTIME_AUDIT_MANIFEST="${ROOT}/recipe/runtime-manifest.vllm-sm121.3.json"
 [[ "$(sha256sum "${RUNTIME_AUDIT_MANIFEST}" | cut -d' ' -f1)" == \
-  "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140" ]]
+  "d43b6ed9f6af524518ea69a75a9adf6aee83c23beac2fe0ec7cd49f527ded12a" ]]
 docker run --rm --gpus all \
   -v "${RUNTIME_AUDIT_MANIFEST}:/opt/r0b0tlab/runtime-manifest.json:ro" \
   "${IMAGE_ID}" audit
