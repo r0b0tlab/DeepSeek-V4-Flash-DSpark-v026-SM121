@@ -8,6 +8,7 @@ import base64
 import csv
 import hashlib
 import importlib.metadata
+import shutil
 import sys
 from pathlib import Path
 
@@ -37,14 +38,19 @@ def main() -> int:
     if new_root.exists():
         raise SystemExit(f"target dist-info already exists: {new_root}")
 
-    metadata_path = old_root / "METADATA"
+    # OverlayFS cannot rename a lower-layer dist-info directory into the
+    # writable layer (EXDEV). Copy it into the upper layer, then remove the
+    # old path so the image records a whiteout instead of a cross-device move.
+    shutil.copytree(old_root, new_root)
+    shutil.rmtree(old_root)
+
+    metadata_path = new_root / "METADATA"
     metadata = metadata_path.read_text(encoding="utf-8")
     old_line = f"Version: {args.from_version}\n"
     new_line = f"Version: {args.to_version}\n"
     if metadata.count(old_line) != 1:
         raise SystemExit("METADATA does not contain exactly one old Version field")
     metadata_path.write_text(metadata.replace(old_line, new_line), encoding="utf-8")
-    old_root.rename(new_root)
 
     record_path = new_root / "RECORD"
     rows: list[list[str]] = []
