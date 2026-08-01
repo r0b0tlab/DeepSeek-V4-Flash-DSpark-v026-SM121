@@ -12,7 +12,7 @@ Current native runtime contract:
 
 ```text
 vLLM upstream       568afb3a13806beb53bb2e6bd518269357b237c0
-integrated source   e464eccf5eb5a7448dad7a98035f532aa7918fe0
+integrated source   2afd08d28fcd6c66d3ab3571aaab4977f2c79193
 package version     0.26.0+dspark.sm121.3
 model revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
 TP                   2
@@ -75,11 +75,11 @@ python3 scripts/runtime_gate.py \
   --worker-host <worker-ip> \
   --expected-image-id sha256:<exact-id> \
   --expected-source-revision <wrapper-sha> \
-  --expected-integrated-vllm-commit e464eccf5eb5a7448dad7a98035f532aa7918fe0 \
+  --expected-integrated-vllm-commit 2afd08d28fcd6c66d3ab3571aaab4977f2c79193 \
   --expected-profile production \
   --expected-cudagraph-implementation regular \
   --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
-  --expected-runtime-audit-manifest-sha256 6e904179b3843b18518c7f6823ffd60540873df5583467b4e47f532418157097 \
+  --expected-runtime-audit-manifest-sha256 ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd \
   --output /absolute/path/runtime-gate.json
 ```
 

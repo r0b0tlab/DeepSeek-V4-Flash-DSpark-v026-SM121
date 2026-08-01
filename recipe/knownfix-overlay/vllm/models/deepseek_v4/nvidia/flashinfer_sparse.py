@@ -628,14 +628,14 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
                 "FLASHINFER_MLA_SPARSE_DSV4 on SM120 requires FlashInfer's "
                 "sparse MLA decode API."
             )
-        # Bind the shared scratch tensors to each attention module before
-        # Dynamo traces forward. Looking them up through the mutable module-level
-        # dictionaries inside compiled forward makes Dynamo emit clear()/update()
-        # side effects, which vLLM correctly rejects for in-compiler CUDA graphs.
-        # The eager empty-metadata warmup below fills these attributes once; all
-        # layers share the underlying per-device tensors.
+        # Bind the shared scratch tensors during eager module construction.
+        # Looking them up through the mutable module-level dictionaries inside
+        # compiled forward makes Dynamo emit clear()/update() side effects,
+        # which vLLM correctly rejects for in-compiler CUDA graphs. All layers
+        # share the underlying per-device tensors.
         self._flashinfer_workspace: torch.Tensor | None = None
         self._flashinfer_decode_lse: torch.Tensor | None = None
+        self._initialize_workspace_bindings()
         self._einsum_recipe, self._tma_aligned_scales = compute_fp8_einsum_recipe()
         # Per-tensor FP8 cache path scales.
         if self.kv_cache_torch_dtype != torch.float8_e4m3fn:
@@ -661,12 +661,10 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
         self._flashinfer_fp8_bmm1_scale = self.scale * fp8_q_scale * fp8_kv_scale
         self._flashinfer_fp8_bmm2_scale = fp8_kv_scale
 
-    def _reserve_empty_forward_workspace(self) -> None:
+    def _initialize_workspace_bindings(self) -> None:
         device = torch.device("cuda", torch.accelerator.current_device_index())
-        if self._flashinfer_workspace is None:
-            self._flashinfer_workspace = self._get_workspace(device)
-        if self._flashinfer_decode_lse is None:
-            self._flashinfer_decode_lse = _get_flashinfer_dsv4_decode_lse(device)
+        self._flashinfer_workspace = self._get_workspace(device)
+        self._flashinfer_decode_lse = _get_flashinfer_dsv4_decode_lse(device)
 
     def _reserved_workspace(self) -> torch.Tensor:
         workspace = self._flashinfer_workspace
@@ -765,7 +763,6 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
         forward_context = get_forward_context()
         attn_metadata = forward_context.attn_metadata
         if attn_metadata is None:
-            self._reserve_empty_forward_workspace()
             output.zero_()
             return
 

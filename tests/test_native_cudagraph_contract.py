@@ -176,7 +176,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
             self.assertIn(field, self.gate)
 
     def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
-        expected = "6e904179b3843b18518c7f6823ffd60540873df5583467b4e47f532418157097"
+        expected = "ed41268e9e0f5ecd56ff4675efb33573ae45e086951dd25053e1921b45a99edd"
         manifest = ROOT / "recipe/runtime-manifest.vllm-sm121.3.json"
         self.assertEqual(hashlib.sha256(manifest.read_bytes()).hexdigest(), expected)
         self.assertIn(expected, self.launcher)

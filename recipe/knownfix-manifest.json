@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 401607,
+    "bytes": 401984,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "e446a587f28b185c0f1700ab91df5ce0c12cf1205956bcb509c1c04321ecdf96"
+    "sha256": "1151ecc4f76a4f815e78191e3d72e91d316983fd8cc86c59074212a7cb202c56"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "e464eccf5eb5a7448dad7a98035f532aa7918fe0",
+  "integrated_source_commit": "2afd08d28fcd6c66d3ab3571aaab4977f2c79193",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -69,9 +69,9 @@
       "status": "M"
     },
     {
-      "bytes": 42430,
+      "bytes": 42221,
       "path": "vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py",
-      "sha256": "6adc22cd6dcfe597b1663c38ca89658e04b9dc0e32bf0e3612e929defe024605",
+      "sha256": "8cafb0c194f8effc702d1be4638a5436fba851d441a0b780482d5a91714e7b57",
       "status": "M"
     },
     {
@@ -145,9 +145,9 @@
       "status": "A"
     },
     {
-      "bytes": 1765,
+      "bytes": 1835,
       "path": "tests/models/test_deepseek_v4_flashinfer_workspace.py",
-      "sha256": "9958b6d128d517a9aca965814825b1cdd0fcafc582a90b0fe588804b3d30a7eb",
+      "sha256": "50291d8809339f03ce062571d8a0f56e8c9f97139f0e6c6987963d1eba873e23",
       "status": "A"
     },
     {
