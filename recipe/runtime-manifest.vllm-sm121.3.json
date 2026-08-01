@@ -13,20 +13,24 @@
     "nvcc_threads": 2
   },
   "c1_qualification_profile": {
+    "cudagraph_implementation": "regular",
+    "cudagraph_strict": true,
     "enable_flashinfer_autotune": true,
-    "enforce_eager": true,
+    "enforce_eager": false,
     "gpu_memory_utilization": 0.835,
     "kv_cache_memory_bytes": 15998753178,
     "max_model_len": 327680,
-    "max_num_batched_tokens": 16384,
+    "max_num_batched_tokens": 8192,
     "max_num_seqs": 1,
     "mtp_tokens": 6,
     "optimization_level": 2,
     "performance_mode": "balanced",
-    "qualification_mode": "c1-300k",
+    "qualification_mode": "c1-300k-knownfix",
     "runtime_lane": "native-v026",
     "upstream_evidence": "vllm-project/vllm#41530",
-    "use_breakable_cudagraph": false
+    "use_breakable_cudagraph": false,
+    "vllm_disable_compile_cache": true,
+    "vllm_use_aot_compile": false
   },
   "capacity_profile_384k": {
     "gpu_memory_utilization": 0.84,
@@ -71,16 +75,23 @@
     "status": "local-attributed-open-pr-backport"
   },
   "flashinfer_version": "0.6.14",
+  "integrated_vllm_commit": "e464eccf5eb5a7448dad7a98035f532aa7918fe0",
   "kv_cache_dtype": "nvfp4_ds_mla",
   "long_context_profile": {
-    "gpu_memory_utilization": 0.88,
+    "cudagraph_implementation": "regular",
+    "cudagraph_strict": true,
+    "gpu_memory_utilization": 0.835,
+    "kv_cache_memory_bytes": 15998753178,
     "max_model_len": 1048576,
-    "max_num_seqs": 2,
-    "runtime_lane": "legacy-stage-c",
-    "status": "historical-control"
+    "max_num_batched_tokens": 8192,
+    "max_num_seqs": 1,
+    "runtime_lane": "native-v026",
+    "status": "candidate-unmeasured",
+    "vllm_disable_compile_cache": true,
+    "vllm_use_aot_compile": false
   },
-  "model_id": "deepseek-ai/DeepSeek-V4-Flash-DSpark",
-  "model_revision": "913f0657a874f76844e2e91cbe706dbcaceeb6d7",
+  "model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+  "model_revision": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
   "moe_backend": "flashinfer_b12x",
   "primary_optimization_target": {
     "concurrency": 1,
@@ -90,6 +101,8 @@
     "service_window": 327680
   },
   "production_profile": {
+    "cudagraph_implementation": "regular",
+    "cudagraph_strict": true,
     "enable_flashinfer_autotune": true,
     "enforce_eager": false,
     "gpu_memory_utilization": 0.835,
@@ -101,7 +114,9 @@
     "optimization_level": 2,
     "performance_mode": "balanced",
     "runtime_lane": "native-v026",
-    "use_breakable_cudagraph": true
+    "use_breakable_cudagraph": false,
+    "vllm_disable_compile_cache": true,
+    "vllm_use_aot_compile": false
   },
   "qualification_state": "candidate-unmeasured",
   "schema_version": 3,
@@ -124,7 +139,7 @@
     "ptx_fallback_allowed": false,
     "requested": "12.1a"
   },
-  "vllm_patch_sha256": "f13d6ffb1e4156f6a19484ec5d9c0a0a904f93095eb14ec48ab5bc2dbb9473f8",
+  "vllm_patch_sha256": "e446a587f28b185c0f1700ab91df5ce0c12cf1205956bcb509c1c04321ecdf96",
   "vllm_tag": "v0.26.0",
   "vllm_version": "0.26.0+dspark.sm121.3"
 }

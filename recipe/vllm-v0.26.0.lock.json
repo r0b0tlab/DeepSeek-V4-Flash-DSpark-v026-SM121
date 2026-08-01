@@ -5,7 +5,7 @@
     "tag": "v0.26.0",
     "upstream_commit": "568afb3a13806beb53bb2e6bd518269357b237c0",
     "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-    "integrated_commit": "d353dff9b13597f97944c9b7bfb989372b7e8627",
+    "integrated_commit": "e464eccf5eb5a7448dad7a98035f532aa7918fe0",
     "repository": "https://github.com/vllm-project/vllm.git",
     "package_version": "0.26.0+dspark.sm121.3"
   },
@@ -42,7 +42,7 @@
     "moe_backend": "flashinfer_b12x",
     "audit_expectation": {
       "path": "recipe/runtime-manifest.vllm-sm121.3.json",
-      "sha256": "6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865",
+      "sha256": "6e904179b3843b18518c7f6823ffd60540873df5583467b4e47f532418157097",
       "read_only_container_path": "/opt/r0b0tlab/runtime-manifest.json",
       "inherited_vllm_version": "0.26.0+dspark.sm121.2",
       "qualified_vllm_version": "0.26.0+dspark.sm121.3",

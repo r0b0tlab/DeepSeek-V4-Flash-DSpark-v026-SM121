@@ -603,6 +603,64 @@ index 0000000000000000000000000000000000000000..105ca80e79a46ab327819b42aefeba44
 +    assert "self.indexer_q_use_fnuz" in init_source
 +    assert "cutedsl_available=self.indexer_q_use_cutedsl" in forward_source
 +    assert "fp8_use_fnuz=self.indexer_q_use_fnuz" in forward_source
+diff --git a/tests/models/test_deepseek_v4_flashinfer_workspace.py b/tests/models/test_deepseek_v4_flashinfer_workspace.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5360b4a8134455582a391f424037f2c0827173cb
+--- /dev/null
++++ b/tests/models/test_deepseek_v4_flashinfer_workspace.py
+@@ -0,0 +1,51 @@
++from __future__ import annotations
++
++import inspect
++
++import torch
++
++from vllm.models.deepseek_v4.nvidia import flashinfer_sparse
++
++
++def _uninitialized_attention() -> flashinfer_sparse.DeepseekV4FlashInferSM120Attention:
++    attention = object.__new__(
++        flashinfer_sparse.DeepseekV4FlashInferSM120Attention
++    )
++    torch.nn.Module.__init__(attention)
++    attention._flashinfer_workspace = None
++    attention._flashinfer_decode_lse = None
++    return attention
++
++
++def test_sm120_workspace_is_bound_before_compiled_forward(monkeypatch) -> None:
++    attention = _uninitialized_attention()
++    workspace = torch.empty(16, dtype=torch.uint8)
++    decode_lse = torch.empty((4, 8), dtype=torch.float32)
++    monkeypatch.setattr(
++        type(attention),
++        "_get_workspace",
++        staticmethod(lambda _device: workspace),
++    )
++    monkeypatch.setattr(
++        flashinfer_sparse,
++        "_get_flashinfer_dsv4_decode_lse",
++        lambda _device: decode_lse,
++    )
++    monkeypatch.setattr(torch.accelerator, "current_device_index", lambda: 0)
++
++    attention._reserve_empty_forward_workspace()
++
++    assert attention._reserved_workspace() is workspace
++    assert attention._reserved_decode_lse() is decode_lse
++
++
++def test_sm120_compiled_paths_do_not_read_mutable_workspace_dicts() -> None:
++    source = inspect.getsource(
++        flashinfer_sparse.DeepseekV4FlashInferSM120Attention
++    )
++    compiled_region = source[source.index("def _forward_prefill") :]
++    assert "_get_flashinfer_dsv4_workspace" not in compiled_region
++    assert "_get_flashinfer_dsv4_decode_lse" not in compiled_region
++    assert "self._get_workspace" not in compiled_region
++    assert "self._reserved_workspace()" in compiled_region
++    assert "self._reserved_decode_lse()" in compiled_region
+\ No newline at end of file
 diff --git a/tests/test_config.py b/tests/test_config.py
 index a785297997b19380f3db58e5c85f8f9a960dbfbc..45b3f9c83470bee19175a595eb08f82eeba8e87a 100644
 --- a/tests/test_config.py
@@ -3913,7 +3971,7 @@ index e4e258372a29bbe1e8c6f9fe4ff07e8f42e3275a..e4fb666c100f75373e41fb7dd8689f1d
              self.hc_head_fn,
              self.hc_head_scale,
 diff --git a/vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py b/vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py
-index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff297af1ad2 100644
+index 1848c1930db09366f41312116971bb7d7b3a45ed..eec5165efe869e3f6187e8cbad57309e2cc9c450 100644
 --- a/vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py
 +++ b/vllm/models/deepseek_v4/nvidia/flashinfer_sparse.py
 @@ -30,7 +30,10 @@ if TYPE_CHECKING:
@@ -4005,10 +4063,49 @@ index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff2
  
      @classmethod
      def get_padded_num_q_heads(cls, num_heads: int) -> int:
-@@ -613,6 +658,31 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
-             torch.device("cuda", torch.accelerator.current_device_index())
-         )
+@@ -583,6 +628,14 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
+                 "FLASHINFER_MLA_SPARSE_DSV4 on SM120 requires FlashInfer's "
+                 "sparse MLA decode API."
+             )
++        # Bind the shared scratch tensors to each attention module before
++        # Dynamo traces forward. Looking them up through the mutable module-level
++        # dictionaries inside compiled forward makes Dynamo emit clear()/update()
++        # side effects, which vLLM correctly rejects for in-compiler CUDA graphs.
++        # The eager empty-metadata warmup below fills these attributes once; all
++        # layers share the underlying per-device tensors.
++        self._flashinfer_workspace: torch.Tensor | None = None
++        self._flashinfer_decode_lse: torch.Tensor | None = None
+         self._einsum_recipe, self._tma_aligned_scales = compute_fp8_einsum_recipe()
+         # Per-tensor FP8 cache path scales.
+         if self.kv_cache_torch_dtype != torch.float8_e4m3fn:
+@@ -609,8 +662,51 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
+         self._flashinfer_fp8_bmm2_scale = fp8_kv_scale
  
+     def _reserve_empty_forward_workspace(self) -> None:
+-        self._get_workspace(
+-            torch.device("cuda", torch.accelerator.current_device_index())
++        device = torch.device("cuda", torch.accelerator.current_device_index())
++        if self._flashinfer_workspace is None:
++            self._flashinfer_workspace = self._get_workspace(device)
++        if self._flashinfer_decode_lse is None:
++            self._flashinfer_decode_lse = _get_flashinfer_dsv4_decode_lse(device)
++
++    def _reserved_workspace(self) -> torch.Tensor:
++        workspace = self._flashinfer_workspace
++        if workspace is None:
++            raise RuntimeError(
++                "FlashInfer SM12x workspace was not reserved before compiled forward."
++            )
++        return workspace
++
++    def _reserved_decode_lse(self) -> torch.Tensor:
++        out_lse = self._flashinfer_decode_lse
++        if out_lse is None:
++            raise RuntimeError(
++                "FlashInfer SM12x decode LSE was not reserved before compiled forward."
++            )
++        return out_lse
++
 +    def _forward_prefill(
 +        self,
 +        q: torch.Tensor,
@@ -4032,16 +4129,14 @@ index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff2
 +            output=output,
 +            attn_metadata=attn_metadata,
 +            swa_metadata=swa_metadata,
-+        )
-+
+         )
+ 
      def _forward_sparse_impl(
-         self,
-         q: torch.Tensor,
-@@ -766,10 +836,55 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
+@@ -766,10 +862,55 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
              raise RuntimeError(
                  "Compressed sparse MLA decode requires compressed sparse indices."
              )
-+        workspace = self._get_workspace(q.device)
++        workspace = self._reserved_workspace()
 +        if num_decode_tokens <= _FLASHINFER_DSV4_DECODE_MAX_TOKENS:
 +            # FlashInfer 0.6.14's high-level SM120 wrapper always selects its
 +            # paged path, whose compiled contract requires >64 tokens. Route
@@ -4066,7 +4161,7 @@ index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff2
 +                topk=swa_indices.shape[-1],
 +                extra_topk=extra_topk,
 +            )
-+            out_lse = _get_flashinfer_dsv4_decode_lse(q.device)[
++            out_lse = self._reserved_decode_lse()[
 +                :num_decode_tokens, : q.shape[-2]
 +            ]
 +            sparse_mla_sm120_decode_dsv4(
@@ -4094,7 +4189,7 @@ index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff2
              sparse_indices=swa_indices,
              compressed_kv_cache=extra_cache,
              out=output,
-@@ -781,7 +896,7 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
+@@ -781,7 +922,7 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
              extra_sparse_topk_lens=extra_sparse_lengths,
          )
  
@@ -4103,6 +4198,15 @@ index 1848c1930db09366f41312116971bb7d7b3a45ed..c2516308d77788380413aff535f2fff2
          self,
          q: torch.Tensor,
          compressed_k_cache: torch.Tensor | None,
+@@ -888,7 +1029,7 @@ class DeepseekV4FlashInferSM120Attention(DeepseekV4Attention):
+             flashinfer_trtllm_batch_decode_sparse_mla_dsv4(
+                 query=q_chunk,
+                 swa_kv_cache=swa_kv_paged,
+-                workspace_buffer=self._get_workspace(q.device),
++                workspace_buffer=self._reserved_workspace(),
+                 sparse_indices=swa_indices_chunk,
+                 compressed_kv_cache=extra_kv_paged,
+                 out=output[query_start:query_end],
 diff --git a/vllm/models/deepseek_v4/nvidia/flashmla.py b/vllm/models/deepseek_v4/nvidia/flashmla.py
 index 9fa4e1c11b9448efcfaaecdd4021df2ebdc5def2..a3890a438b95294086f3d90217a0ffa6f839249b 100644
 --- a/vllm/models/deepseek_v4/nvidia/flashmla.py

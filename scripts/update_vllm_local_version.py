@@ -12,6 +12,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from packaging.version import Version
+
 
 def record_hash(path: Path) -> str:
     digest = hashlib.sha256(path.read_bytes()).digest()
@@ -52,6 +54,29 @@ def main() -> int:
         raise SystemExit("METADATA does not contain exactly one old Version field")
     metadata_path.write_text(metadata.replace(old_line, new_line), encoding="utf-8")
 
+    version_path = new_root.parent / "vllm" / "_version.py"
+    if version_path.is_symlink() or not version_path.is_file():
+        raise SystemExit(f"unsafe/missing vLLM generated version file: {version_path}")
+    version_source = version_path.read_text(encoding="utf-8")
+    old_assignment = f"__version__ = version = {args.from_version!r}"
+    new_assignment = f"__version__ = version = {args.to_version!r}"
+    if version_source.count(old_assignment) != 1:
+        raise SystemExit("vllm/_version.py does not contain exactly one old version")
+    old = Version(args.from_version)
+    new = Version(args.to_version)
+    old_tuple = old.release + ((old.local,) if old.local else ())
+    new_tuple = new.release + ((new.local,) if new.local else ())
+    old_tuple_assignment = f"__version_tuple__ = version_tuple = {old_tuple!r}"
+    new_tuple_assignment = f"__version_tuple__ = version_tuple = {new_tuple!r}"
+    if version_source.count(old_tuple_assignment) != 1:
+        raise SystemExit("vllm/_version.py does not contain exactly one old version tuple")
+    version_path.write_text(
+        version_source.replace(old_assignment, new_assignment).replace(
+            old_tuple_assignment, new_tuple_assignment
+        ),
+        encoding="utf-8",
+    )
+
     record_path = new_root / "RECORD"
     rows: list[list[str]] = []
     if record_path.is_file():
@@ -67,7 +92,10 @@ def main() -> int:
             target = new_root.parent / row[0]
             if row[0] == f"{new_name}/RECORD":
                 row[1:] = ["", ""]
-            elif target.is_file() and row[0] == f"{new_name}/METADATA":
+            elif target.is_file() and row[0] in {
+                f"{new_name}/METADATA",
+                "vllm/_version.py",
+            }:
                 row[1:] = [record_hash(target), str(target.stat().st_size)]
         with record_path.open("w", newline="", encoding="utf-8") as handle:
             csv.writer(handle, lineterminator="\n").writerows(rows)

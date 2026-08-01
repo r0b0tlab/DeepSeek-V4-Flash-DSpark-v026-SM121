@@ -32,7 +32,7 @@ RUN chmod 0555 /usr/local/bin/dspark-native-entrypoint.sh \
         /usr/local/lib/python3.12/dist-packages/vllm/compilation \
         /usr/local/lib/python3.12/dist-packages/vllm/v1/worker \
         /usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v4 \
-    && python3 -c 'import importlib.metadata as m; assert m.version("vllm") == "0.26.0+dspark.sm121.3"' \
+    && python3 -c 'import importlib.metadata as m, vllm, vllm.version as vv; expected="0.26.0+dspark.sm121.3"; assert m.version("vllm") == expected; assert vllm.__version__ == expected; assert vv.__version__ == expected' \
     && sha256sum /usr/local/share/dspark/knownfix-manifest.json \
         /usr/local/share/dspark/vllm-v0.26.0-dspark-sm121.patch
 
