@@ -27,6 +27,7 @@ REGULAR_RUNTIME_MARKERS = (
     "enforce_eager=false",
     "CUDA_GRAPH_CAPTURE implementation=regular status=complete",
     "CUDA_GRAPH_REPLAY implementation=regular status=observed",
+    "Capturing model for DSpark speculator...",
 )
 BREAKABLE_RUNTIME_MARKERS = (
     "CUDA_GRAPH_RUNTIME",
@@ -35,8 +36,7 @@ BREAKABLE_RUNTIME_MARKERS = (
     "breakable=true",
     "enforce_eager=false",
     "Breakable CUDA graph enabled",
-    "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash "
-    "mode=eager reason=piecewise_unsupported",
+    "Capturing model for DSpark speculator...",
     "CUDA_GRAPH_CAPTURE implementation=breakable status=complete",
     "CUDA_GRAPH_REPLAY implementation=breakable status=observed",
 )
@@ -52,6 +52,8 @@ REGULAR_FORBIDDEN_MARKERS = (
     "fallback to breakable",
     "Marlin",
     "emulation",
+    "CUDA_GRAPH_AUXILIARY implementation=regular component=dflash mode=eager",
+    "does not support full CUDA graphs; running the draft eagerly",
 )
 BREAKABLE_FORBIDDEN_MARKERS = (
     "resolved=regular",
@@ -61,6 +63,7 @@ BREAKABLE_FORBIDDEN_MARKERS = (
     "fallback to eager",
     "Marlin",
     "emulation",
+    "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash mode=eager",
 )
 
 

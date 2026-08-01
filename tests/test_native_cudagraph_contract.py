@@ -286,7 +286,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
         ):
             self.assertIn(required, paths)
 
-    def test_breakable_dflash_auxiliary_exception_is_closed_and_audited(self) -> None:
+    def test_breakable_dflash_source_exception_is_release_forbidden(self) -> None:
         cudagraph_utils = (
             ROOT
             / "recipe/knownfix-overlay/vllm/v1/worker/gpu/cudagraph_utils.py"
@@ -303,11 +303,18 @@ class NativeCUDAGraphContract(unittest.TestCase):
         ):
             self.assertIn(fragment, cudagraph_utils)
         self.assertIn('"dflash" if breakable_selected else None', dflash_speculator)
-        for fragment in (
-            "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash ",
-            "mode=eager reason=piecewise_unsupported",
-        ):
-            self.assertIn(fragment, self.gate)
+
+        gate = runpy.run_path(str(ROOT / "scripts/runtime_gate.py"))
+        eager_marker = (
+            "CUDA_GRAPH_AUXILIARY implementation=breakable "
+            "component=dflash mode=eager"
+        )
+        self.assertIn(eager_marker, gate["BREAKABLE_FORBIDDEN_MARKERS"])
+        self.assertNotIn(eager_marker, gate["BREAKABLE_RUNTIME_MARKERS"])
+        self.assertIn(
+            "Capturing model for DSpark speculator...",
+            gate["BREAKABLE_RUNTIME_MARKERS"],
+        )
 
     def test_profiles_never_contain_legacy_selector(self) -> None:
         offenders = []
