@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """Warmup and autotune helpers for FlashInfer sparse MLA backends."""
 
+from contextlib import suppress
 from typing import TYPE_CHECKING, cast
 
 import torch
@@ -82,7 +83,18 @@ def _uses_v2_model_runner(runner: "GPUModelRunner") -> bool:
     return bool(getattr(vllm_config, "use_v2_model_runner", False))
 
 
-def _resolve_dsv4_portable_prefill_num_heads(runner: "GPUModelRunner") -> int:
+def _resolve_dsv4_portable_prefill_num_heads(
+    runner: "GPUModelRunner",
+) -> tuple[int, ...]:
+    """Return every TP-local padded Q-head count used by loaded attention.
+
+    Production DeepSeek-V4 stacks can expose more than one padding policy at
+    once (for example FlashMLA pads 32 local heads to 64, while the SM120
+    FlashInfer path keeps 32). Triton's multihead accumulate kernel treats
+    ``num_heads`` and contiguous ``stride_q_t = num_heads * d_qk`` as
+    constexpr compile keys, so warming only one layout leaves the other as a
+    fail-closed inference JIT. Warm every reachable padded layout.
+    """
     model = getattr(runner, "model", None)
     if model is None:
         raise RuntimeError("Cannot resolve DeepSeek V4 padded Q-head count: no model")
@@ -98,31 +110,33 @@ def _resolve_dsv4_portable_prefill_num_heads(runner: "GPUModelRunner") -> int:
         )
     local_heads = global_heads // tp_size
     head_dim = int(hf_config.head_dim)
-    padded_heads = {
-        int(module.padded_heads)
-        for module in model.modules()
-        if getattr(module, "n_local_heads", None) == local_heads
-        and getattr(module, "head_dim", None) == head_dim
-        and getattr(module, "padded_heads", None) is not None
-    }
+    padded_heads: set[int] = set()
+    for module in model.modules():
+        if getattr(module, "n_local_heads", None) != local_heads:
+            continue
+        if getattr(module, "head_dim", None) != head_dim:
+            continue
+        instance_pad = getattr(module, "padded_heads", None)
+        if instance_pad is not None:
+            padded_heads.add(int(instance_pad))  # type: ignore[arg-type]
+        getter = getattr(type(module), "get_padded_num_q_heads", None)
+        if callable(getter):
+            # Abstract bases may raise; ignore unsupported head counts.
+            with suppress(Exception):
+                padded_heads.add(int(type(module).get_padded_num_q_heads(local_heads)))
     if not padded_heads:
         raise RuntimeError(
             "Cannot resolve DeepSeek V4 padded Q-head count from loaded "
             "attention modules"
         )
-    if len(padded_heads) != 1:
+    ordered = tuple(sorted(padded_heads))
+    if any(num_heads < local_heads for num_heads in ordered):
         raise RuntimeError(
-            "DeepSeek V4 attention modules expose inconsistent padded Q-head counts: "
-            f"{sorted(padded_heads)}"
-        )
-
-    num_heads = padded_heads.pop()
-    if num_heads < local_heads:
-        raise RuntimeError(
-            f"DeepSeek V4 padded Q-head count {num_heads} is below local heads "
+            "DeepSeek V4 padded Q-head count "
+            f"{[n for n in ordered if n < local_heads]} is below local heads "
             f"{local_heads}"
         )
-    return num_heads
+    return ordered
 
 
 def _run_flashinfer_sparse_mla_decode_autotune(
@@ -293,53 +307,58 @@ def _warm_portable_sparse_prefill_accumulate_kernels(runner: "GPUModelRunner") -
     d_qk = 576  # DSv4 sparse MLA qk is NoPE512 + RoPE64
     d_v = 512
     sm_scale = float(head_dim**-0.5)
-    num_heads = _resolve_dsv4_portable_prefill_num_heads(runner)
+    head_layouts = _resolve_dsv4_portable_prefill_num_heads(runner)
     warmed = 0
     logger.info(
         "Warming portable sparse-MLA accumulate kernels on %s "
         "(heads=%s, d_qk=%s, scale=%s).",
         device,
-        num_heads,
+        list(head_layouts),
         d_qk,
         sm_scale,
     )
     with torch.inference_mode():
-        for num_tokens, num_candidates, num_kv_rows in (
-            _DSV4_PORTABLE_PREFILL_WARM_SHAPES
-        ):
-            q = torch.empty(
-                (num_tokens, num_heads, d_qk),
-                dtype=torch.bfloat16,
-                device=device,
-            )
-            kv = torch.empty(
-                (num_kv_rows, 1, d_qk),
-                dtype=torch.bfloat16,
-                device=device,
-            )
-            indices = torch.zeros(
-                (num_tokens, 1, num_candidates),
-                dtype=torch.int32,
-                device=device,
-            )
-            base = torch.arange(num_candidates, device=device, dtype=torch.int32) % max(
-                num_kv_rows - 1, 1
-            )
-            indices.copy_(base.view(1, 1, -1).expand(num_tokens, 1, num_candidates))
-            if num_candidates > 1:
-                indices[:, :, -1] = -1
-            flash_mla_sparse_fwd_triton(
-                q=q,
-                kv=kv,
-                indices=indices,
-                sm_scale=sm_scale,
-                d_v=d_v,
-            )
-            warmed += 1
+        for num_heads in head_layouts:
+            for num_tokens, num_candidates, num_kv_rows in (
+                _DSV4_PORTABLE_PREFILL_WARM_SHAPES
+            ):
+                q = torch.empty(
+                    (num_tokens, num_heads, d_qk),
+                    dtype=torch.bfloat16,
+                    device=device,
+                )
+                kv = torch.empty(
+                    (num_kv_rows, 1, d_qk),
+                    dtype=torch.bfloat16,
+                    device=device,
+                )
+                indices = torch.zeros(
+                    (num_tokens, 1, num_candidates),
+                    dtype=torch.int32,
+                    device=device,
+                )
+                base = torch.arange(
+                    num_candidates, device=device, dtype=torch.int32
+                ) % max(num_kv_rows - 1, 1)
+                indices.copy_(
+                    base.view(1, 1, -1).expand(num_tokens, 1, num_candidates)
+                )
+                if num_candidates > 1:
+                    indices[:, :, -1] = -1
+                flash_mla_sparse_fwd_triton(
+                    q=q,
+                    kv=kv,
+                    indices=indices,
+                    sm_scale=sm_scale,
+                    d_v=d_v,
+                )
+                warmed += 1
         torch.cuda.synchronize()
     logger.info(
-        "Warmed %s portable sparse-MLA accumulate specializations before serving.",
+        "Warmed %s portable sparse-MLA accumulate specializations before serving "
+        "(head_layouts=%s).",
         warmed,
+        list(head_layouts),
     )
 
 
