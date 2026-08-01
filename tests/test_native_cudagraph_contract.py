@@ -133,6 +133,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "enforce_eager=false",
             "CUDA_GRAPH_CAPTURE implementation=regular status=complete",
             "CUDA_GRAPH_REPLAY implementation=regular status=observed",
+            "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash",
             "DSpark",
             "nvfp4_ds_mla",
             "B12X",
@@ -181,7 +182,7 @@ class NativeCUDAGraphContract(unittest.TestCase):
         self.assertIn('["ssh", host, "--", shlex.join(command)]', self.gate)
 
     def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
-        expected = "314ef28ad522ceb0e3ca9bfb3b887c149357650d20a514ad2cc92fc1e3bc25de"
+        expected = "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140"
         manifest = ROOT / "recipe/runtime-manifest.vllm-sm121.3.json"
         self.assertEqual(hashlib.sha256(manifest.read_bytes()).hexdigest(), expected)
         self.assertIn(expected, self.launcher)
@@ -221,6 +222,29 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "vllm/v1/cudagraph_dispatcher.py",
         ):
             self.assertIn(required, paths)
+
+    def test_breakable_dflash_auxiliary_exception_is_closed_and_audited(self) -> None:
+        cudagraph_utils = (
+            ROOT
+            / "recipe/knownfix-overlay/vllm/v1/worker/gpu/cudagraph_utils.py"
+        ).read_text()
+        dflash_speculator = (
+            ROOT
+            / "recipe/knownfix-overlay/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py"
+        ).read_text()
+        for fragment in (
+            "breakable_eager_auxiliary_component: str | None = None",
+            "explicit breakable selector and CUDAGraphMode.NONE",
+            "CUDA_GRAPH_AUXILIARY implementation=breakable component=%s ",
+            "mode=eager reason=piecewise_unsupported",
+        ):
+            self.assertIn(fragment, cudagraph_utils)
+        self.assertIn('"dflash" if breakable_selected else None', dflash_speculator)
+        for fragment in (
+            "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash ",
+            "mode=eager reason=piecewise_unsupported",
+        ):
+            self.assertIn(fragment, self.gate)
 
     def test_profiles_never_contain_legacy_selector(self) -> None:
         offenders = []

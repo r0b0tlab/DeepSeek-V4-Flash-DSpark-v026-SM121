@@ -67,7 +67,7 @@ for path in "${required_files[@]}"; do
   [[ -f "${path}" ]] || fail "missing required release file: ${path}"
 done
 [[ "$(sha256sum recipe/runtime-manifest.vllm-sm121.3.json | cut -d' ' -f1)" == \
-  "314ef28ad522ceb0e3ca9bfb3b887c149357650d20a514ad2cc92fc1e3bc25de" ]]
+  "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140" ]]
 
 section "profile invariants"
 python3 - <<'PY'
@@ -90,7 +90,7 @@ required = {
     "EXPECTED_MODEL_REVISION": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
     "EXPECTED_VLLM_VERSION": "0.26.0+dspark.sm121.3",
     "EXPECTED_IMAGE_SOURCE_REVISION": "d5a514d1d27025373815481dc79d2907d1983fe2",
-    "EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256": "314ef28ad522ceb0e3ca9bfb3b887c149357650d20a514ad2cc92fc1e3bc25de",
+    "EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256": "9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140",
     "KV_CACHE_DTYPE": "nvfp4_ds_mla",
     "MAX_MODEL_LEN": "327680",
     "MAX_NUM_SEQS": "16",

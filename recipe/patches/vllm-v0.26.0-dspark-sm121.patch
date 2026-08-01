@@ -1024,18 +1024,20 @@ index a785297997b19380f3db58e5c85f8f9a960dbfbc..45b3f9c83470bee19175a595eb08f82e
      ("use_v2_model_runner", "expected_capture_sizes"),
      [
 diff --git a/tests/v1/cudagraph/test_breakable_cudagraph.py b/tests/v1/cudagraph/test_breakable_cudagraph.py
-index 742aafd3890ed3829ee4ca3e1c1dceed6f292fa1..6f2e1e9b3cb5e28cddaecb7e4d899a19e37d0f5f 100644
+index 742aafd3890ed3829ee4ca3e1c1dceed6f292fa1..3129a814549b14f650dcef33dc59493f23c58003 100644
 --- a/tests/v1/cudagraph/test_breakable_cudagraph.py
 +++ b/tests/v1/cudagraph/test_breakable_cudagraph.py
-@@ -6,7 +6,6 @@ Unit tests for the breakable cudagraph primitives.
+@@ -6,15 +6,121 @@ Unit tests for the breakable cudagraph primitives.
  
  from __future__ import annotations
  
 -import os
  import threading
  from contextlib import nullcontext
++from types import SimpleNamespace
++from typing import Any, cast
  from unittest.mock import patch
-@@ -14,7 +13,34 @@ from unittest.mock import patch
+ 
  import pytest
  import torch
  
@@ -1068,6 +1070,84 @@ index 742aafd3890ed3829ee4ca3e1c1dceed6f292fa1..6f2e1e9b3cb5e28cddaecb7e4d899a19
 +    config.compilation_config = CompilationConfig()
 +    with pytest.raises(ValueError, match="Unresolved.*auto"):
 +        is_breakable_cudagraph_enabled(config)
++
++
++def test_strict_breakable_allows_only_named_eager_auxiliary():
++    from vllm.config import (
++        CompilationConfig,
++        CUDAGraphImplementation,
++        VllmConfig,
++    )
++    from vllm.config.compilation import CUDAGraphMode
++    from vllm.v1.worker.gpu.cudagraph_utils import CudaGraphManager
++
++    config = object.__new__(VllmConfig)
++    config.compilation_config = CompilationConfig(
++        cudagraph_implementation=CUDAGraphImplementation.BREAKABLE,
++        cudagraph_strict=True,
++    )
++    config.scheduler_config = cast(Any, SimpleNamespace(max_num_seqs=16))
++    config.parallel_config = cast(
++        Any,
++        SimpleNamespace(data_parallel_size=1, tensor_parallel_size=2),
++    )
++    config.speculative_config = None
++
++    with patch(
++        "vllm.v1.worker.gpu.cudagraph_utils.get_pp_group",
++        return_value=SimpleNamespace(is_first_rank=True, is_last_rank=True),
++    ):
++        with pytest.raises(ValueError, match="did not select the breakable"):
++            CudaGraphManager(config, torch.device("cpu"), CUDAGraphMode.NONE, 7)
++        manager = CudaGraphManager(
++            config,
++            torch.device("cpu"),
++            CUDAGraphMode.NONE,
++            7,
++            breakable_eager_auxiliary_component="dflash",
++        )
++
++    assert manager.use_breakable_cg is False
++
++
++def test_dflash_breakable_uses_named_eager_auxiliary(monkeypatch):
++    from vllm.config import (
++        CompilationConfig,
++        CUDAGraphImplementation,
++        VllmConfig,
++    )
++    from vllm.config.compilation import CUDAGraphMode
++    from vllm.v1.attention.backend import AttentionCGSupport
++    from vllm.v1.worker.gpu.spec_decode.dflash import speculator as dflash_module
++
++    config = object.__new__(VllmConfig)
++    config.compilation_config = CompilationConfig(
++        cudagraph_implementation=CUDAGraphImplementation.BREAKABLE,
++        cudagraph_strict=True,
++    )
++    speculator = object.__new__(dflash_module.DFlashSpeculator)
++    speculator.vllm_config = config
++    speculator.attn_cg_support = cast(
++        Any,
++        SimpleNamespace(
++            min_cg_support=AttentionCGSupport.UNIFORM_BATCH,
++            min_cg_attn_backend="test",
++        ),
++    )
++    speculator.device = torch.device("cpu")
++    speculator.num_query_per_req = 7
++    captured = {}
++
++    class FakeManager:
++        def __init__(self, *args, **kwargs):
++            captured["args"] = args
++            captured["kwargs"] = kwargs
++
++    monkeypatch.setattr(dflash_module, "DFlashCudaGraphManager", FakeManager)
++    speculator.init_cudagraph_manager(CUDAGraphMode.FULL_AND_PIECEWISE)
++
++    assert captured["args"][2] == CUDAGraphMode.NONE
++    assert captured["kwargs"]["breakable_eager_auxiliary_component"] == "dflash"
  
  
  def test_piecewise_capture_builds_fresh_metadata_for_both_passes():
@@ -10137,7 +10217,7 @@ index 7a44d4e1d25e0aeac0efea80741f680860256445..befa5fe511cef2cc84884646546cae5d
              # per token. FlashInfer's contiguous bf16/fp8 cache falls through to
              # the element-size formula below.
 diff --git a/vllm/v1/worker/gpu/cudagraph_utils.py b/vllm/v1/worker/gpu/cudagraph_utils.py
-index 27fd5547257c92633b625ff35ac65f8c879c9270..a2a1721e7e1e6d2333c6f353ef7840c23397e376 100644
+index 27fd5547257c92633b625ff35ac65f8c879c9270..3237351204b0decc7e47107e168e0c3e53f91710 100644
 --- a/vllm/v1/worker/gpu/cudagraph_utils.py
 +++ b/vllm/v1/worker/gpu/cudagraph_utils.py
 @@ -15,7 +15,7 @@ from vllm.compilation.breakable_cudagraph import (
@@ -10149,7 +10229,15 @@ index 27fd5547257c92633b625ff35ac65f8c879c9270..a2a1721e7e1e6d2333c6f353ef7840c2
  from vllm.config.compilation import CUDAGraphMode
  from vllm.distributed.parallel_state import (
      get_pp_group,
-@@ -134,15 +134,33 @@ class CudaGraphManager:
+@@ -112,6 +112,7 @@ class CudaGraphManager:
+         cudagraph_mode: CUDAGraphMode,
+         decode_query_len: int,
+         lora_capture_cases: list[int] | None = None,
++        breakable_eager_auxiliary_component: str | None = None,
+     ):
+         self.vllm_config = vllm_config
+         self.device = device
+@@ -134,15 +135,53 @@ class CudaGraphManager:
          self.pool = current_platform.get_global_graph_pool() if cudagraph_mode else None
  
          self._graphs_captured = False
@@ -10164,11 +10252,25 @@ index 27fd5547257c92633b625ff35ac65f8c879c9270..a2a1721e7e1e6d2333c6f353ef7840c2
 +            is_breakable_cudagraph_enabled(self.vllm_config)
              and self.cudagraph_mode.has_piecewise_cudagraphs()
          )
++        implementation = self.compilation_config.cudagraph_implementation
++        breakable_eager_auxiliary = (
++            implementation is CUDAGraphImplementation.BREAKABLE
++            and breakable_eager_auxiliary_component is not None
++            and self.cudagraph_mode == CUDAGraphMode.NONE
++        )
++        if breakable_eager_auxiliary_component is not None and not (
++            implementation is CUDAGraphImplementation.BREAKABLE
++            and self.cudagraph_mode == CUDAGraphMode.NONE
++        ):
++            raise ValueError(
++                "A breakable eager auxiliary exception is valid only for an "
++                "explicit breakable selector and CUDAGraphMode.NONE"
++            )
 +        if self.compilation_config.cudagraph_strict:
-+            implementation = self.compilation_config.cudagraph_implementation
 +            if (
 +                implementation is CUDAGraphImplementation.BREAKABLE
 +                and not self.use_breakable_cg
++                and not breakable_eager_auxiliary
 +            ):
 +                raise ValueError(
 +                    "Strict breakable CUDA graph selection did not select "
@@ -10181,10 +10283,16 @@ index 27fd5547257c92633b625ff35ac65f8c879c9270..a2a1721e7e1e6d2333c6f353ef7840c2
 +                raise ValueError(
 +                    "Strict regular CUDA graph selection selected breakable capture"
 +                )
++        if breakable_eager_auxiliary:
++            logger.warning(
++                "CUDA_GRAPH_AUXILIARY implementation=breakable component=%s "
++                "mode=eager reason=piecewise_unsupported",
++                breakable_eager_auxiliary_component,
++            )
          self.breakable_cg_runner: BreakableCUDAGraphWrapper | None = None
  
          self._init_candidates()
-@@ -399,6 +417,11 @@ class CudaGraphManager:
+@@ -399,6 +438,11 @@ class CudaGraphManager:
          # while those copies are still in flight.
          get_offloader().sync_prev_onload()
          self.graphs[desc].replay()
@@ -10233,10 +10341,59 @@ index 053f37aaf10575f65d3a758a5fee4fd77b6ca976..5b488e81f627c42e8f1bd204282d41f5
              # Use padded sizes - padding is handled by model_runner.prepare_attn.
              num_reqs = input_batch.num_reqs_after_padding
 diff --git a/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py b/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py
-index 3cc88c49b2fa9f547f7f12b11e9ad1f465696848..6b6141f79bf216b4b78d25d4534c8dc3301c2ac6 100644
+index 3cc88c49b2fa9f547f7f12b11e9ad1f465696848..e74357f37e5f3b609b92926e5993e90e417a61b0 100644
 --- a/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py
 +++ b/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py
-@@ -637,7 +637,11 @@ def prepare_dflash_inputs(
+@@ -7,7 +7,7 @@ import torch
+ import torch.nn as nn
+ 
+ from vllm.config import VllmConfig, replace
+-from vllm.config.compilation import CUDAGraphMode
++from vllm.config.compilation import CUDAGraphImplementation, CUDAGraphMode
+ from vllm.forward_context import BatchDescriptor, set_forward_context
+ from vllm.logger import init_logger
+ from vllm.triton_utils import tl, triton
+@@ -98,6 +98,12 @@ class DFlashSpeculator(DraftModelSpeculator):
+         )
+ 
+     def init_cudagraph_manager(self, cudagraph_mode: CUDAGraphMode) -> None:
++        compilation_config = self.vllm_config.compilation_config
++        assert compilation_config is not None
++        breakable_selected = (
++            compilation_config.cudagraph_implementation
++            is CUDAGraphImplementation.BREAKABLE
++        )
+         wants_full = cudagraph_mode.decode_mode() == CUDAGraphMode.FULL
+         supports_full = (
+             self.attn_cg_support.min_cg_support.value
+@@ -110,8 +116,14 @@ class DFlashSpeculator(DraftModelSpeculator):
+                 self._speculator_name,
+                 self.attn_cg_support.min_cg_attn_backend,
+             )
+-        # PIECEWISE cudagraphs are not supported for dflash.
+-        if wants_full and supports_full:
++        # PIECEWISE cudagraphs are not supported for DFlash's auxiliary query
++        # forward. Under explicit breakable selection, keep the main model's
++        # native breakable runner and execute only this named auxiliary eagerly.
++        # The manager constructor admits and logs this closed exception while
++        # strict selection continues to reject every unnamed mismatch.
++        if breakable_selected:
++            cudagraph_mode = CUDAGraphMode.NONE
++        elif wants_full and supports_full:
+             cudagraph_mode = CUDAGraphMode.FULL_DECODE_ONLY
+         else:
+             cudagraph_mode = CUDAGraphMode.NONE
+@@ -121,6 +133,9 @@ class DFlashSpeculator(DraftModelSpeculator):
+             self.device,
+             cudagraph_mode,
+             decode_query_len=self.num_query_per_req,
++            breakable_eager_auxiliary_component=(
++                "dflash" if breakable_selected else None
++            ),
+         )
+ 
+     def capture(self) -> None:
+@@ -637,7 +652,11 @@ def prepare_dflash_inputs(
      # per-request query length, not the total token count across the batch.
      max_target_query_len = int(input_batch.num_scheduled_tokens.max())
      max_tokens_per_req = max_target_query_len + num_query_per_req

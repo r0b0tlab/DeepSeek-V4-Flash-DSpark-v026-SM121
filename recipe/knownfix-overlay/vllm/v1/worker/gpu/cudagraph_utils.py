@@ -112,6 +112,7 @@ class CudaGraphManager:
         cudagraph_mode: CUDAGraphMode,
         decode_query_len: int,
         lora_capture_cases: list[int] | None = None,
+        breakable_eager_auxiliary_component: str | None = None,
     ):
         self.vllm_config = vllm_config
         self.device = device
@@ -144,11 +145,25 @@ class CudaGraphManager:
             is_breakable_cudagraph_enabled(self.vllm_config)
             and self.cudagraph_mode.has_piecewise_cudagraphs()
         )
+        implementation = self.compilation_config.cudagraph_implementation
+        breakable_eager_auxiliary = (
+            implementation is CUDAGraphImplementation.BREAKABLE
+            and breakable_eager_auxiliary_component is not None
+            and self.cudagraph_mode == CUDAGraphMode.NONE
+        )
+        if breakable_eager_auxiliary_component is not None and not (
+            implementation is CUDAGraphImplementation.BREAKABLE
+            and self.cudagraph_mode == CUDAGraphMode.NONE
+        ):
+            raise ValueError(
+                "A breakable eager auxiliary exception is valid only for an "
+                "explicit breakable selector and CUDAGraphMode.NONE"
+            )
         if self.compilation_config.cudagraph_strict:
-            implementation = self.compilation_config.cudagraph_implementation
             if (
                 implementation is CUDAGraphImplementation.BREAKABLE
                 and not self.use_breakable_cg
+                and not breakable_eager_auxiliary
             ):
                 raise ValueError(
                     "Strict breakable CUDA graph selection did not select "
@@ -161,6 +176,12 @@ class CudaGraphManager:
                 raise ValueError(
                     "Strict regular CUDA graph selection selected breakable capture"
                 )
+        if breakable_eager_auxiliary:
+            logger.warning(
+                "CUDA_GRAPH_AUXILIARY implementation=breakable component=%s "
+                "mode=eager reason=piecewise_unsupported",
+                breakable_eager_auxiliary_component,
+            )
         self.breakable_cg_runner: BreakableCUDAGraphWrapper | None = None
 
         self._init_candidates()

@@ -76,7 +76,7 @@
     "status": "local-attributed-open-pr-backport"
   },
   "flashinfer_version": "0.6.14",
-  "integrated_vllm_commit": "64b6bdca979ea0c0596a59219b69229d59c13b7c",
+  "integrated_vllm_commit": "b899967182939e55303b3158e1cc88f51990a2b4",
   "kv_cache_dtype": "nvfp4_ds_mla",
   "long_context_profile": {
     "cudagraph_implementation": "regular",
@@ -142,7 +142,7 @@
     "ptx_fallback_allowed": false,
     "requested": "12.1a"
   },
-  "vllm_patch_sha256": "138465f4be1aab43ffadd937b580a31d201894a1725aa5738ec3dc7527f6844d",
+  "vllm_patch_sha256": "3bf113af0b62605a2d42823ae358f8de56353d6367ddb50aa36283ab2f60c1c6",
   "vllm_tag": "v0.26.0",
   "vllm_version": "0.26.0+dspark.sm121.3"
 }

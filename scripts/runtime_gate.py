@@ -34,6 +34,8 @@ BREAKABLE_RUNTIME_MARKERS = (
     "breakable=true",
     "enforce_eager=false",
     "Breakable CUDA graph enabled",
+    "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash "
+    "mode=eager reason=piecewise_unsupported",
     "CUDA_GRAPH_CAPTURE implementation=breakable status=complete",
     "CUDA_GRAPH_REPLAY implementation=breakable status=observed",
 )

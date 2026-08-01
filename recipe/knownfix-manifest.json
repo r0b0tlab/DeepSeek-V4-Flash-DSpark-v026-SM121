@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 416550,
+    "bytes": 422852,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "138465f4be1aab43ffadd937b580a31d201894a1725aa5738ec3dc7527f6844d"
+    "sha256": "3bf113af0b62605a2d42823ae358f8de56353d6367ddb50aa36283ab2f60c1c6"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "64b6bdca979ea0c0596a59219b69229d59c13b7c",
+  "integrated_source_commit": "b899967182939e55303b3158e1cc88f51990a2b4",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -117,9 +117,9 @@
       "status": "M"
     },
     {
-      "bytes": 27070,
+      "bytes": 28077,
       "path": "vllm/v1/worker/gpu/cudagraph_utils.py",
-      "sha256": "c06508cef678e2d3e8c82e11a15db0b47a1240a14cd23504adcc0328e4c71676",
+      "sha256": "a7f754b7d1be70f0a87bffd43540a0ad026b5bdc6fe662dedd29542bf60b5ac4",
       "status": "M"
     },
     {
@@ -132,6 +132,12 @@
       "bytes": 8194,
       "path": "vllm/v1/worker/gpu/model_states/default.py",
       "sha256": "6c5b86838385dcb4daf8a4e84d2e97fc2e81cf55b29dc39b00189c2ef67e5aa9",
+      "status": "M"
+    },
+    {
+      "bytes": 28462,
+      "path": "vllm/v1/worker/gpu/spec_decode/dflash/speculator.py",
+      "sha256": "17f18b18af2af5fa77d522ef91cf575ac8482b69149c8f16ddb64e5dbe4a9647",
       "status": "M"
     },
     {
@@ -193,9 +199,9 @@
       "status": "M"
     },
     {
-      "bytes": 14728,
+      "bytes": 17500,
       "path": "tests/v1/cudagraph/test_breakable_cudagraph.py",
-      "sha256": "958ff4bd583899fe3e0b2fb588f0d11b77e51b8f4e76380dde6730bd06dca207",
+      "sha256": "19cd51c960f7752e1f27db43280b7b636cecaad4b04607dd051b2c51b42cdf80",
       "status": "M"
     }
   ],
