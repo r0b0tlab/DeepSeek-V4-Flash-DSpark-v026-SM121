@@ -39,6 +39,14 @@
     "speculative_tokens": 6,
     "kv_cache_dtype": "nvfp4_ds_mla",
     "kv_cache_memory_bytes_per_rank": 15998753178,
-    "moe_backend": "flashinfer_b12x"
+    "moe_backend": "flashinfer_b12x",
+    "audit_expectation": {
+      "path": "recipe/runtime-manifest.vllm-sm121.3.json",
+      "sha256": "6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865",
+      "read_only_container_path": "/opt/r0b0tlab/runtime-manifest.json",
+      "inherited_vllm_version": "0.26.0+dspark.sm121.2",
+      "qualified_vllm_version": "0.26.0+dspark.sm121.3",
+      "only_changed_field": "vllm_version"
+    }
   }
 }

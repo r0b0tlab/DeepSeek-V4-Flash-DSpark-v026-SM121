@@ -16,6 +16,8 @@
 
 `recipe/knownfix-manifest.json` is schema 2 and binds every runtime overlay byte, explicit test-only source, the cumulative patch, materializer version `2`, and overlay version `native-cudagraph-v1`.
 
+`recipe/runtime-manifest.vllm-sm121.3.json` has SHA-256 `6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865`. It is the inherited native-runtime audit expectation with exactly one semantic change: `vllm_version` from `.2` to the child package `.3`. The launcher distributes that exact file once and mounts it read-only at `/opt/r0b0tlab/runtime-manifest.json` on both ranks. Runtime gate schema 2 hashes the bytes visible inside each running container and verifies that the destination has exactly one read-only mount.
+
 ## Deterministic materialization
 
 ```bash
@@ -52,7 +54,7 @@ Post-build gates verify:
 3. one local GB10 with CUDA capability `(12, 1)`.
 4. public `CUDAGraphImplementation` and `CompilationConfig` support.
 5. installed version `0.26.0+dspark.sm121.3`.
-6. inherited native libraries through the parent runtime audit.
+6. inherited native libraries through the parent runtime audit using the hashed `.3` package expectation.
 
 A JSON receipt is atomically written under `${HOME}/artifacts/dspark-v026/`.
 

@@ -157,7 +157,12 @@ docker run --rm --gpus all --entrypoint /usr/bin/python3 "${IMAGE_ID}" \
   --expected-selector regular \
   --expected-strict 1
 
-docker run --rm --gpus all "${IMAGE_ID}" audit
+RUNTIME_AUDIT_MANIFEST="${ROOT}/recipe/runtime-manifest.vllm-sm121.3.json"
+[[ "$(sha256sum "${RUNTIME_AUDIT_MANIFEST}" | cut -d' ' -f1)" == \
+  "6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865" ]]
+docker run --rm --gpus all \
+  -v "${RUNTIME_AUDIT_MANIFEST}:/opt/r0b0tlab/runtime-manifest.json:ro" \
+  "${IMAGE_ID}" audit
 
 mkdir -p "${ARTIFACT_ROOT}"
 RECEIPT="${ARTIFACT_ROOT}/native-v1-build-${SOURCE_REVISION}.json"

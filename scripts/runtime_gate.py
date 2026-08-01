@@ -145,6 +145,17 @@ def pid1_environment(container: str, host: str | None) -> set[str]:
     return set(output.splitlines())
 
 
+def container_file_sha256(container: str, path: str, host: str | None) -> str:
+    script = (
+        "import hashlib; from pathlib import Path; "
+        f"print(hashlib.sha256(Path({path!r}).read_bytes()).hexdigest())"
+    )
+    return run(
+        ["docker", "exec", container, "/usr/bin/python3", "-c", script],
+        host=host,
+    ).strip()
+
+
 def request_json(
     url: str, payload: dict[str, Any] | None = None, timeout: float = 300
 ) -> dict[str, Any]:
@@ -227,6 +238,18 @@ def rank_identity(
     legacy_entries = sorted(
         entry for entry in pid_env if entry.startswith("VLLM_USE_BREAKABLE_CUDAGRAPH=")
     )
+    audit_destination = "/opt/r0b0tlab/runtime-manifest.json"
+    audit_mounts = [
+        mount
+        for mount in container_inspect.get("Mounts", [])
+        if isinstance(mount, dict) and mount.get("Destination") == audit_destination
+    ]
+    audit_mount_read_only = (
+        len(audit_mounts) == 1 and audit_mounts[0].get("RW") is False
+    )
+    audit_manifest_sha256 = container_file_sha256(
+        container, audit_destination, host
+    )
 
     expected_labels = {
         "org.opencontainers.image.revision": args.expected_source_revision,
@@ -267,6 +290,8 @@ def rank_identity(
         "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
         "compilation_config_present": config_present,
         "legacy_selector_pid1_entries": legacy_entries,
+        "runtime_audit_manifest_sha256": audit_manifest_sha256,
+        "runtime_audit_manifest_read_only": audit_mount_read_only,
         "label_mismatches": mismatched_labels,
     }
 
@@ -295,6 +320,7 @@ def main() -> int:
         default="regular",
     )
     parser.add_argument("--expected-compilation-config", required=True)
+    parser.add_argument("--expected-runtime-audit-manifest-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
@@ -321,6 +347,13 @@ def main() -> int:
                 errors.append(f"{rank} command lacks serialized compilation config")
             if identity["legacy_selector_pid1_entries"]:
                 errors.append(f"{rank} PID 1 retains legacy CUDA-graph selector")
+            if (
+                identity["runtime_audit_manifest_sha256"]
+                != args.expected_runtime_audit_manifest_sha256
+            ):
+                errors.append(f"{rank} runtime audit manifest checksum mismatch")
+            if not identity["runtime_audit_manifest_read_only"]:
+                errors.append(f"{rank} runtime audit manifest is not one read-only mount")
         if identities["head"]["image_id"] != identities["worker"]["image_id"]:
             errors.append("rank image IDs disagree")
         if (

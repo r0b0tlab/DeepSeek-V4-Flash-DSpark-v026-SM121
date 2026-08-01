@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import unittest
 from pathlib import Path
@@ -139,8 +140,18 @@ class NativeCUDAGraphContract(unittest.TestCase):
             "cudagraph_implementation",
             "cudagraph_mode",
             "enforce_eager",
+            "runtime_audit_manifest_sha256",
+            "runtime_audit_manifest_read_only",
+            "--expected-runtime-audit-manifest-sha256",
         ):
             self.assertIn(field, self.gate)
+
+    def test_runtime_audit_expectation_is_pinned_and_mounted_read_only(self) -> None:
+        expected = "6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865"
+        manifest = ROOT / "recipe/runtime-manifest.vllm-sm121.3.json"
+        self.assertEqual(hashlib.sha256(manifest.read_bytes()).hexdigest(), expected)
+        self.assertIn(expected, self.launcher)
+        self.assertIn(":/opt/r0b0tlab/runtime-manifest.json:ro", self.launcher)
 
     def test_image_contract_bumps_local_version_and_selector_label(self) -> None:
         dockerfile = (ROOT / "recipe/Dockerfile.production-knownfix").read_text()

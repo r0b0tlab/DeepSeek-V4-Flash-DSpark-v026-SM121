@@ -37,6 +37,10 @@ WORKER_FLASHINFER_CACHE="${DSPARK_WORKER_FLASHINFER_CACHE:-${FLASHINFER_CACHE_DE
 EXPECTED_MODEL_REVISION="${EXPECTED_MODEL_REVISION:-9e165c30e2704aec5d9d593cce3eebd58bbef1cb}"
 EXPECTED_INTEGRATED_VLLM_COMMIT="${EXPECTED_INTEGRATED_VLLM_COMMIT:-d353dff9b13597f97944c9b7bfb989372b7e8627}"
 EXPECTED_VLLM_VERSION="${EXPECTED_VLLM_VERSION:-0.26.0+dspark.sm121.3}"
+EXPECTED_IMAGE_SOURCE_REVISION="${EXPECTED_IMAGE_SOURCE_REVISION:-e895a26c952bc0ac352614b2d6218f1e40046d92}"
+RUNTIME_AUDIT_MANIFEST="${DSPARK_RUNTIME_AUDIT_MANIFEST:-${REPO_ROOT}/recipe/runtime-manifest.vllm-sm121.3.json}"
+WORKER_RUNTIME_AUDIT_MANIFEST="${DSPARK_WORKER_RUNTIME_AUDIT_MANIFEST:-${HOME}/.cache/dspark-v026/runtime-manifest.vllm-sm121.3.json}"
+EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256="${EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256:-6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865}"
 MEMAVAILABLE_FLOOR_KIB="${MEMAVAILABLE_FLOOR_KIB:-8388608}"
 HEAD_ETH_IF="${HEAD_ETH_IF:-enp1s0f0np0}"
 WORKER_ETH_IF="${WORKER_ETH_IF:-enp1s0f1np1}"
@@ -70,6 +74,11 @@ fail() {
 for cache_path in "${HEAD_FLASHINFER_CACHE}" "${WORKER_FLASHINFER_CACHE}"; do
   [[ "${cache_path}" == /* ]] || fail "FlashInfer cache paths must be absolute: ${cache_path}"
 done
+[[ "${RUNTIME_AUDIT_MANIFEST}" == /* ]] || fail "runtime audit manifest path must be absolute"
+[[ "${WORKER_RUNTIME_AUDIT_MANIFEST}" == /* ]] || fail "worker runtime audit manifest path must be absolute"
+[[ -f "${RUNTIME_AUDIT_MANIFEST}" ]] || fail "runtime audit manifest not found: ${RUNTIME_AUDIT_MANIFEST}"
+[[ "$(sha256sum "${RUNTIME_AUDIT_MANIFEST}" | cut -d' ' -f1)" == "${EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256}" ]] \
+  || fail "runtime audit manifest checksum mismatch"
 
 case "${QUALIFICATION_MODE}" in
   production)
@@ -228,13 +237,16 @@ LOCAL_IMAGE_ID="$(docker image inspect "${IMAGE}" --format '{{.Id}}')"
 REMOTE_IMAGE_ID="$(ssh "${WORKER_IP}" "docker image inspect '$IMAGE' --format '{{.Id}}'")"
 [[ "${LOCAL_IMAGE_ID}" == "${REMOTE_IMAGE_ID}" ]] || fail "head/worker image IDs differ: ${LOCAL_IMAGE_ID} != ${REMOTE_IMAGE_ID}"
 RUNTIME_IMAGE_REF="${LOCAL_IMAGE_ID}"
-EXPECTED_SOURCE_REVISION="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
 [[ -z "$(git -C "${REPO_ROOT}" status --porcelain)" ]] || fail "runtime launch requires a clean exact repository commit"
+git -C "${REPO_ROOT}" cat-file -e "${EXPECTED_IMAGE_SOURCE_REVISION}^{commit}" \
+  || fail "expected image source revision is missing from repository history"
+git -C "${REPO_ROOT}" merge-base --is-ancestor "${EXPECTED_IMAGE_SOURCE_REVISION}" HEAD \
+  || fail "expected image source revision is not an ancestor of launcher HEAD"
 
 image_label() {
   docker image inspect "${RUNTIME_IMAGE_REF}" --format "{{index .Config.Labels \"$1\"}}"
 }
-[[ "$(image_label org.opencontainers.image.revision)" == "${EXPECTED_SOURCE_REVISION}" ]] || fail "image revision label mismatch"
+[[ "$(image_label org.opencontainers.image.revision)" == "${EXPECTED_IMAGE_SOURCE_REVISION}" ]] || fail "image revision label mismatch"
 [[ "$(image_label io.r0b0tlab.model.revision)" == "${EXPECTED_MODEL_REVISION}" ]] || fail "model revision label mismatch"
 [[ "$(image_label io.r0b0tlab.kv-cache.dtype)" == "nvfp4_ds_mla" ]] || fail "KV-cache label mismatch"
 [[ "$(image_label io.r0b0tlab.speculative.method)" == "dspark" ]] || fail "speculative method label mismatch"
@@ -253,6 +265,12 @@ docker run --rm --gpus all -i --entrypoint /usr/bin/python3 "${RUNTIME_IMAGE_REF
 ssh "${WORKER_IP}" docker run --rm --gpus all -i --entrypoint /usr/bin/python3 "${RUNTIME_IMAGE_REF}" - \
   "${CAPABILITY_ARGS[@]}" < "${SCRIPT_DIR}/preflight_capabilities.py"
 
+ssh "${WORKER_IP}" mkdir -p "$(dirname "${WORKER_RUNTIME_AUDIT_MANIFEST}")"
+scp -q "${RUNTIME_AUDIT_MANIFEST}" "${WORKER_IP}:${WORKER_RUNTIME_AUDIT_MANIFEST}"
+remote_audit_sha="$(ssh "${WORKER_IP}" "sha256sum '${WORKER_RUNTIME_AUDIT_MANIFEST}' | cut -d' ' -f1")"
+[[ "${remote_audit_sha}" == "${EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256}" ]] \
+  || fail "worker runtime audit manifest checksum mismatch"
+
 local_mem_kib="$(python3 -c 'from pathlib import Path; print(next(int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")))')"
 remote_mem_kib="$(ssh "${WORKER_IP}" "python3 -c 'from pathlib import Path; print(next(int(line.split()[1]) for line in Path(\"/proc/meminfo\").read_text().splitlines() if line.startswith(\"MemAvailable:\")))'")"
 (( local_mem_kib >= MEMAVAILABLE_FLOOR_KIB )) || fail "head MemAvailable below ${MEMAVAILABLE_FLOOR_KIB} KiB"
@@ -262,6 +280,7 @@ echo "NATIVE_CUDAGRAPH_SELECTOR_PRESENT implementation=${CUDAGRAPH_IMPLEMENTATIO
 echo "CompilationConfig(cudagraph_implementation=\"regular\", cudagraph_strict=True)"
 echo "Model mounts: head=${HEAD_MODEL_DIR}; worker=${WORKER_MODEL_DIR}; container=/model"
 echo "Image identity: ${RUNTIME_IMAGE_REF} on both ranks"
+echo "Runtime audit manifest: sha256:${EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256} on both ranks"
 echo "Resolved compilation config: ${COMPILATION_CONFIG_JSON}"
 if [[ "${DSPARK_PREFLIGHT_ONLY:-0}" == "1" ]]; then
   echo "DSPARK_DUAL_NODE_PREFLIGHT_PASS"
@@ -280,6 +299,7 @@ WORKER_CMD="$(make_cmd 1 --headless)"
 ssh "${WORKER_IP}" docker run -d --name "${NAME}" \
   "${common_args[@]}" \
   -v "${WORKER_FLASHINFER_CACHE}:/cache/flashinfer-workspace" \
+  -v "${WORKER_RUNTIME_AUDIT_MANIFEST}:/opt/r0b0tlab/runtime-manifest.json:ro" \
   -v "${WORKER_MODEL_DIR}:/model:ro" \
   -e NODE_RANK=1 -e HEADLESS=1 \
   -e NCCL_IB_HCA="${WORKER_IB_HCA}" \
@@ -291,6 +311,7 @@ HEAD_CMD="$(make_cmd 0 '')"
 docker run -d --name "${NAME}" \
   "${common_args[@]}" \
   -v "${HEAD_FLASHINFER_CACHE}:/cache/flashinfer-workspace" \
+  -v "${RUNTIME_AUDIT_MANIFEST}:/opt/r0b0tlab/runtime-manifest.json:ro" \
   -v "${HEAD_MODEL_DIR}:/model:ro" \
   -e NODE_RANK=0 -e HEADLESS= \
   -e NCCL_IB_HCA="${HEAD_IB_HCA}" \

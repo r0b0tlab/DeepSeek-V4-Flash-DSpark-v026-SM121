@@ -64,6 +64,8 @@ scripts/build-knownfix-image.sh
 
 The build script is single-shot: it refuses a dirty tree or existing output tag, verifies deterministic materialization, builds one thin image from exact parent `sha256:f965f823…`, validates labels and RootFS ancestry, then runs GPU capability and runtime audits.
 
+The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `6b9110e8…`; its sole semantic delta is `vllm_version: .2 -> .3`. Both-rank runtime identity checks the mount mode and in-container bytes.
+
 ## Runtime qualification
 
 After API readiness and at least one request has replayed a graph:
@@ -77,6 +79,7 @@ python3 scripts/runtime_gate.py \
   --expected-profile production \
   --expected-cudagraph-implementation regular \
   --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
+  --expected-runtime-audit-manifest-sha256 6b9110e8c7325608fb2149db0dd3e49662d5601d10501d5e037427a08f9da865 \
   --output /absolute/path/runtime-gate.json
 ```
 
@@ -87,6 +90,7 @@ Schema 2 requires both ranks to agree on image/source/model/config identity and 
 - regular capture completed;
 - regular replay was observed;
 - DSpark, NVFP4 KV, FlashInfer B12X, and RDMA markers are present;
+- the exact `.3` audit expectation is present as one read-only mount on each rank;
 - no breakable, eager, Marlin, emulation, or fallback marker appears;
 - semantic, tool-call, and retrieval canaries pass naturally.
 
