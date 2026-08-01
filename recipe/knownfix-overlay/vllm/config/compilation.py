@@ -1214,7 +1214,15 @@ class CompilationConfig:
                     self.splitting_ops.append("vllm::unified_kv_cache_update")
                     self.splitting_ops.append("vllm::unified_mla_kv_cache_update")
 
-            elif len(self.splitting_ops) == 0:
+            elif (
+                len(self.splitting_ops) == 0
+                and self.cudagraph_implementation
+                is not CUDAGraphImplementation.BREAKABLE
+            ):
+                # The breakable runner creates its piecewise segments at runtime,
+                # so it deliberately does not require Inductor splitting ops.
+                # Collapsing FULL_AND_PIECEWISE to FULL here would bypass the
+                # explicitly selected runner and must remain fail-closed.
                 if (
                     self.cudagraph_mode == CUDAGraphMode.PIECEWISE
                     or self.cudagraph_mode == CUDAGraphMode.FULL_AND_PIECEWISE

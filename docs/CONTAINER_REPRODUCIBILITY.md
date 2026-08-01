@@ -9,14 +9,14 @@
 - Parent `libnccl.so.2` SHA-256: `0bf24802ae809c796f216ec2a789c74e3dde8d31ac3c27aa068c8ef67e2436dc`
 - Upstream vLLM boundary: `568afb3a13806beb53bb2e6bd518269357b237c0`
 - Existing DSpark parent: `851227a38976da600e1206663bf79d3e7e6e12f3`
-- Integrated vLLM: `ef97d4f6fcaeeec5476a55496fd8de159197c2dd`
+- Integrated vLLM: `64b6bdca979ea0c0596a59219b69229d59c13b7c`
 - Model: `deepseek-ai/DeepSeek-V4-Flash-0731`
 - Model revision: `9e165c30e2704aec5d9d593cce3eebd58bbef1cb`
 - Package version after overlay: `0.26.0+dspark.sm121.3`
 
 `recipe/knownfix-manifest.json` is schema 2 and binds every runtime overlay byte, explicit test-only source, the cumulative patch, materializer version `2`, and overlay version `native-cudagraph-v1`.
 
-`recipe/runtime-manifest.vllm-sm121.3.json` has SHA-256 `0de6ba505669cac2b85e15319275d1cfcc9655c50da34022f9c89af40f1d8f06`. It extends the inherited native-runtime audit expectation with the `.3` package version, exact integrated vLLM commit and cumulative patch, and the compile-safe `VLLM_DSV4_ENABLE_MULTI_STREAM=0` policy. The launcher distributes those exact bytes once and mounts them read-only at `/opt/r0b0tlab/runtime-manifest.json` on both ranks. Runtime gate schema 2 hashes the bytes visible inside each running container and verifies that the destination has exactly one read-only mount.
+`recipe/runtime-manifest.vllm-sm121.3.json` has SHA-256 `314ef28ad522ceb0e3ca9bfb3b887c149357650d20a514ad2cc92fc1e3bc25de`. It extends the inherited native-runtime audit expectation with the `.3` package version, exact integrated vLLM commit and cumulative patch, and the compile-safe `VLLM_DSV4_ENABLE_MULTI_STREAM=0` policy. The launcher distributes those exact bytes once and mounts them read-only at `/opt/r0b0tlab/runtime-manifest.json` on both ranks. Runtime gate schema 2 hashes the bytes visible inside each running container and verifies that the destination has exactly one read-only mount.
 
 ## Deterministic materialization
 
@@ -42,7 +42,7 @@ Commit the wrapper first and verify both repositories are clean. Ensure the outp
 VLLM_SOURCE_TREE=/absolute/path/to/vllm-v026-native-cudagraph \
   scripts/ci-verify.sh
 scripts/build-knownfix-image.sh \
-  dspark-r0b0tlab:production-v026-b12x-native-v5
+  dspark-r0b0tlab:production-v026-b12x-native-v6
 ```
 
 The recipe does not rebuild native extensions or reinstall NCCL. It overlays only audited Python source, updates installed vLLM metadata from `.2` to `.3`, installs the native entrypoint and evidence files, and labels the exact source/model/runtime contract.
@@ -61,16 +61,16 @@ A JSON receipt is atomically written under `${HOME}/artifacts/dspark-v026/`.
 ## Transfer once, never rebuild on the worker
 
 ```bash
-docker image save dspark-r0b0tlab:production-v026-b12x-native-v5 | \
+docker image save dspark-r0b0tlab:production-v026-b12x-native-v6 | \
   ssh 192.168.0.2 docker image load
 ```
 
 Record and compare on both nodes:
 
 ```bash
-docker image inspect dspark-r0b0tlab:production-v026-b12x-native-v5 --format '{{.Id}}'
+docker image inspect dspark-r0b0tlab:production-v026-b12x-native-v6 --format '{{.Id}}'
 ssh 192.168.0.2 docker image inspect \
-  dspark-r0b0tlab:production-v026-b12x-native-v5 --format '{{.Id}}'
+  dspark-r0b0tlab:production-v026-b12x-native-v6 --format '{{.Id}}'
 ```
 
 The IDs must be byte-identical. Launchers then use the immutable ID, not the tag.

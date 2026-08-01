@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 414143,
+    "bytes": 416550,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "c96d57bfbed601c0b0c84efec6bbe574e90b75a0592fd3f4453434ba546a9e04"
+    "sha256": "138465f4be1aab43ffadd937b580a31d201894a1725aa5738ec3dc7527f6844d"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "ef97d4f6fcaeeec5476a55496fd8de159197c2dd",
+  "integrated_source_commit": "64b6bdca979ea0c0596a59219b69229d59c13b7c",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -33,9 +33,9 @@
       "status": "M"
     },
     {
-      "bytes": 69437,
+      "bytes": 69888,
       "path": "vllm/config/compilation.py",
-      "sha256": "e179a8275f4aac618e25608dc59444b5f9d9e6fc89641627b3793196f72e053f",
+      "sha256": "1bf32b4d3363c18de407cb2ebd598e433b3094430ef1af2af0febf41cc2b50e0",
       "status": "M"
     },
     {
@@ -144,6 +144,12 @@
   "overlay_version": "native-cudagraph-v1",
   "schema_version": 2,
   "source_only_files": [
+    {
+      "bytes": 28969,
+      "path": "tests/compile/test_config.py",
+      "sha256": "2e810f7825a545b8bbad28066258efb102ef5f3ab357ed2363f3ff86ff753199",
+      "status": "M"
+    },
     {
       "bytes": 7965,
       "path": "tests/config/test_cudagraph_implementation.py",

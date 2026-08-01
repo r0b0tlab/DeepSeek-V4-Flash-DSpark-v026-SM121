@@ -19,6 +19,52 @@ index f008fd29e15fb7596a9d43b71839118fe97a68a7..ac7063c685c6fe83c154d95579f7e61a
  
  ARG TARGETPLATFORM
  ARG CUDA_VERSION
+diff --git a/tests/compile/test_config.py b/tests/compile/test_config.py
+index d822b68c50368eea576f6c284de268f12458f0fb..d31624d8c38f463bbde90fbc9f2eaba3025bb823 100644
+--- a/tests/compile/test_config.py
++++ b/tests/compile/test_config.py
+@@ -14,6 +14,7 @@ from vllm.compilation.passes.utility.fix_functionalization import (
+ )
+ from vllm.config import (
+     CompilationConfig,
++    CUDAGraphImplementation,
+     CUDAGraphMode,
+     ParallelConfig,
+     SchedulerConfig,
+@@ -468,6 +469,33 @@ def test_cudagraph_sizes_post_init(
+         )
+ 
+ 
++@pytest.mark.parametrize(
++    ("implementation", "expected_mode"),
++    [
++        (CUDAGraphImplementation.REGULAR, CUDAGraphMode.FULL),
++        (
++            CUDAGraphImplementation.BREAKABLE,
++            CUDAGraphMode.FULL_AND_PIECEWISE,
++        ),
++    ],
++)
++def test_empty_splitting_ops_preserve_breakable_runtime_segments(
++    implementation: CUDAGraphImplementation,
++    expected_mode: CUDAGraphMode,
++):
++    config = CompilationConfig(
++        mode=CompilationMode.VLLM_COMPILE,
++        cudagraph_mode=CUDAGraphMode.FULL_AND_PIECEWISE,
++        cudagraph_implementation=implementation,
++        splitting_ops=[],
++    )
++
++    config.set_splitting_ops_for_v1(all2all_backend="")
++
++    assert config.cudagraph_mode == expected_mode
++    assert config.splitting_ops == []
++
++
+ @pytest.mark.skipif(
+     not current_platform.support_static_graph_mode(),
+     reason="Skip if not cudagraph mode supported",
 diff --git a/tests/config/test_cudagraph_implementation.py b/tests/config/test_cudagraph_implementation.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..8f69afe34e59ff184bfa7489f9a6122be5e1f99d
@@ -1154,7 +1200,7 @@ index a628e7d7cdd03152b44cc07bfba3f60d09fd1a46..636e85d3d15810b76f2dd12fe9fc9ded
      "turboquant_4bit_nc",
      "turboquant_k3v4_nc",
 diff --git a/vllm/config/compilation.py b/vllm/config/compilation.py
-index 810e97c4cadcf90b825afe5ca9462428c4c3d66c..f4601510db84eab6776e75144db81e902236bcbd 100644
+index 810e97c4cadcf90b825afe5ca9462428c4c3d66c..f3690e8cf80e76642e930f415911886f81cea0a6 100644
 --- a/vllm/config/compilation.py
 +++ b/vllm/config/compilation.py
 @@ -50,6 +50,17 @@ class CompilationMode(enum.IntEnum):
@@ -1218,6 +1264,23 @@ index 810e97c4cadcf90b825afe5ca9462428c4c3d66c..f4601510db84eab6776e75144db81e90
      @field_validator("pass_config", mode="before")
      @classmethod
      def validate_pass_config_before(cls, value: Any) -> Any:
+@@ -1174,7 +1214,15 @@ class CompilationConfig:
+                     self.splitting_ops.append("vllm::unified_kv_cache_update")
+                     self.splitting_ops.append("vllm::unified_mla_kv_cache_update")
+ 
+-            elif len(self.splitting_ops) == 0:
++            elif (
++                len(self.splitting_ops) == 0
++                and self.cudagraph_implementation
++                is not CUDAGraphImplementation.BREAKABLE
++            ):
++                # The breakable runner creates its piecewise segments at runtime,
++                # so it deliberately does not require Inductor splitting ops.
++                # Collapsing FULL_AND_PIECEWISE to FULL here would bypass the
++                # explicitly selected runner and must remain fail-closed.
+                 if (
+                     self.cudagraph_mode == CUDAGraphMode.PIECEWISE
+                     or self.cudagraph_mode == CUDAGraphMode.FULL_AND_PIECEWISE
 diff --git a/vllm/config/vllm.py b/vllm/config/vllm.py
 index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32c5dbc417 100644
 --- a/vllm/config/vllm.py
