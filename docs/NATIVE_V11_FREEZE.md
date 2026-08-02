@@ -64,6 +64,17 @@ MASTER_ADDR=192.168.0.1 WORKER_HOST=192.168.0.2 \
 - C1 median ≈ 78.94 tok/s (official harness)
 - Phase A status:  
   `.../baseline-a-recovery/PHASE_A_STATUS.md`
+- Matched A/B attempt:  
+  `.../native-cudagraph-finish/v11-ab/AB_VERDICT.json`
+
+### A/B result (same v11 image)
+
+| Path | Result |
+|---|---|
+| regular NONE+FDO strict | PASS — canaries OK, C1 median **78.94 tok/s** |
+| breakable strict | **FAIL CLOSED** at init: `Strict breakable CUDA graph selection did not select the breakable capture runner` |
+
+Conclusion: on this V2 runner stack, **regular is the only usable strict graph path**. Breakable is not a live rollback under `cudagraph_strict=1` until that capture-runner selection is fixed. Keep production on regular.
 
 ## Not claimed by this freeze
 
