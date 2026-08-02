@@ -1,11 +1,11 @@
 {
   "cumulative_patch": {
-    "bytes": 431395,
+    "bytes": 436663,
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "9332f13b29a786bca69e1be6df5df71a78f91e4f15b707d796f98cf13ae7f776"
+    "sha256": "17432713400bcda550063bd11939a625d290d5d28e53ef05fd1360166749acd5"
   },
   "existing_parent_commit": "851227a38976da600e1206663bf79d3e7e6e12f3",
-  "integrated_source_commit": "6b437a2c546c19153276e9d0550935021f5c6835",
+  "integrated_source_commit": "fbad93432ebf60c8345397b3032fe03bf5d239cc",
   "known_issue_sources": [
     "vllm#41725",
     "vllm#46253",
@@ -39,9 +39,9 @@
       "status": "M"
     },
     {
-      "bytes": 112056,
+      "bytes": 114026,
       "path": "vllm/config/vllm.py",
-      "sha256": "d66a4d0b54b053106b258df78dd0afa4fb2db0cc772d0e79dbc073643f1f0230",
+      "sha256": "4b7d46316213a851d972f9b04c3d5ce55e8f435dcdf257f02fa7685a657f4406",
       "status": "M"
     },
     {
@@ -93,15 +93,15 @@
       "status": "M"
     },
     {
-      "bytes": 57065,
+      "bytes": 57165,
       "path": "vllm/models/deepseek_v4/nvidia/model.py",
-      "sha256": "bf8f50b6f5731403518df1dd1f956e80e88bade9e4e5cc69c89b925c3fd84866",
+      "sha256": "3c90cc5f6cc9fd717b16ff7e144dce1a42789c46e58561cd24a9f2f9ee9b5454",
       "status": "M"
     },
     {
-      "bytes": 21111,
+      "bytes": 21211,
       "path": "vllm/models/deepseek_v4/nvidia/mtp.py",
-      "sha256": "7b4935d54dfe64166644606bfc7e0d2d7ac6707dc3ebc04810bbe6d5da428fac",
+      "sha256": "fc522c365e139069472eaf4919254453a0130d051efd1893959c0424d520bdcf",
       "status": "M"
     },
     {
@@ -166,6 +166,12 @@
       "bytes": 7965,
       "path": "tests/config/test_cudagraph_implementation.py",
       "sha256": "b784f4987dd572a7f15d3f4fbbef470e0cdaa1f0acbbc9a05cf318bbb2135646",
+      "status": "A"
+    },
+    {
+      "bytes": 1681,
+      "path": "tests/config/test_dsv4_torch_compile_policy.py",
+      "sha256": "4d138fd632065b4d539fb2dbd7efe3f7880ca77634c104effa0da032d307bab6",
       "status": "A"
     },
     {

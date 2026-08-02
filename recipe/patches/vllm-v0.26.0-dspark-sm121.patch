@@ -300,6 +300,55 @@ index 0000000000000000000000000000000000000000..8f69afe34e59ff184bfa7489f9a6122b
 +    assert "CUDA_GRAPH_REPLAY implementation=regular status=observed" in regular
 +    assert "CUDA_GRAPH_CAPTURE implementation=breakable status=complete" in runner
 +    assert "CUDA_GRAPH_REPLAY implementation=breakable status=observed" in breakable
+diff --git a/tests/config/test_dsv4_torch_compile_policy.py b/tests/config/test_dsv4_torch_compile_policy.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a1871378d9a0c579977df0c8c2e28576319ea32
+--- /dev/null
++++ b/tests/config/test_dsv4_torch_compile_policy.py
+@@ -0,0 +1,43 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Focused tests for DeepSeek-V4 default torch.compile fail-closed policy."""
++
++from __future__ import annotations
++
++import os
++from types import SimpleNamespace
++from unittest import mock
++
++from vllm.config.compilation import CompilationMode, CUDAGraphImplementation
++from vllm.config.vllm import VllmConfig
++
++
++def _cfg(mode: CompilationMode, arches: list[str]) -> VllmConfig:
++    cfg = object.__new__(VllmConfig)
++    cfg.model_config = SimpleNamespace(architectures=arches)
++    cfg.compilation_config = SimpleNamespace(
++        mode=mode,
++        cudagraph_strict=True,
++        cudagraph_implementation=CUDAGraphImplementation.REGULAR,
++    )
++    return cfg
++
++
++def test_dsv4_forces_none_without_opt_in() -> None:
++    cfg = _cfg(CompilationMode.VLLM_COMPILE, ["DeepseekV4ForCausalLM"])
++    with mock.patch.dict(os.environ, {"VLLM_DSV4_ENABLE_TORCH_COMPILE": "0"}, clear=False):
++        cfg._maybe_force_dsv4_torch_compile_off()
++    assert cfg.compilation_config.mode is CompilationMode.NONE
++
++
++def test_dsv4_allows_compile_with_opt_in() -> None:
++    cfg = _cfg(CompilationMode.VLLM_COMPILE, ["DeepseekV4ForCausalLM"])
++    with mock.patch.dict(os.environ, {"VLLM_DSV4_ENABLE_TORCH_COMPILE": "1"}, clear=False):
++        cfg._maybe_force_dsv4_torch_compile_off()
++    assert cfg.compilation_config.mode is CompilationMode.VLLM_COMPILE
++
++
++def test_non_dsv4_unchanged() -> None:
++    cfg = _cfg(CompilationMode.VLLM_COMPILE, ["LlamaForCausalLM"])
++    with mock.patch.dict(os.environ, {"VLLM_DSV4_ENABLE_TORCH_COMPILE": "0"}, clear=False):
++        cfg._maybe_force_dsv4_torch_compile_off()
++    assert cfg.compilation_config.mode is CompilationMode.VLLM_COMPILE
 diff --git a/tests/engine/test_arg_utils.py b/tests/engine/test_arg_utils.py
 index 2feb9f7a039dc1dc3baad11ae3c2d1b4682c271e..e290e500cbdc8e4dd3c60b260cabfeca522c8633 100644
 --- a/tests/engine/test_arg_utils.py
@@ -1493,7 +1542,7 @@ index 810e97c4cadcf90b825afe5ca9462428c4c3d66c..f3690e8cf80e76642e930f415911886f
                      self.cudagraph_mode == CUDAGraphMode.PIECEWISE
                      or self.cudagraph_mode == CUDAGraphMode.FULL_AND_PIECEWISE
 diff --git a/vllm/config/vllm.py b/vllm/config/vllm.py
-index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32c5dbc417 100644
+index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..5a3f435a9a1529179f1f0b2252bacb7cd17d6216 100644
 --- a/vllm/config/vllm.py
 +++ b/vllm/config/vllm.py
 @@ -8,6 +8,7 @@ import os
@@ -1674,7 +1723,46 @@ index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32
      @property
      def num_speculative_tokens(self) -> int:
          if (
-@@ -943,6 +1091,7 @@ class VllmConfig:
+@@ -835,6 +983,38 @@ class VllmConfig:
+         )
+         self.compilation_config.cudagraph_mode = CUDAGraphMode.PIECEWISE
+ 
++    def _maybe_force_dsv4_torch_compile_off(self) -> None:
++        """Force CompilationMode.NONE for DeepSeek-V4 unless explicitly opted in.
++
++        On SM12x dual-GB10 + DSpark, VLLM_COMPILE / Dynamo paths have been
++        observed to serve garbled content while still completing graph capture.
++        Fail closed to the proven lossless path (mode=NONE + regular CUDA
++        graphs). Opt in only for diagnostic work via
++        VLLM_DSV4_ENABLE_TORCH_COMPILE=1.
++        """
++        if self.model_config is None:
++            return
++        if self.compilation_config.mode in (None, CompilationMode.NONE):
++            return
++        architectures = list(getattr(self.model_config, "architectures", None) or [])
++        if not any("DeepseekV4" in arch for arch in architectures):
++            return
++        allow = os.environ.get("VLLM_DSV4_ENABLE_TORCH_COMPILE", "0") == "1"
++        if allow:
++            logger.warning_once(
++                "VLLM_DSV4_ENABLE_TORCH_COMPILE=1: allowing torch.compile for "
++                "DeepSeek-V4. This path is diagnostic-only until proven lossless."
++            )
++            return
++        logger.warning_once(
++            "DeepSeek-V4 torch.compile is disabled by default for lossless "
++            "serving (requested mode=%s). Forcing CompilationMode.NONE while "
++            "keeping the configured CUDA graph mode. Set "
++            "VLLM_DSV4_ENABLE_TORCH_COMPILE=1 only for diagnostic overrides.",
++            getattr(self.compilation_config.mode, "name", self.compilation_config.mode),
++        )
++        self.compilation_config.mode = CompilationMode.NONE
++
+     def _maybe_disable_dynamic_sd_for_data_parallel(self) -> None:
+         speculative_config = self.speculative_config
+         if (
+@@ -943,6 +1123,7 @@ class VllmConfig:
              logger.info_once("Performance mode set to '%s'.", self.performance_mode)
  
          self.try_verify_and_update_config()
@@ -1682,7 +1770,7 @@ index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32
  
          if self.model_config is not None:
              self.model_config.verify_with_parallel_config(self.parallel_config)
-@@ -1174,34 +1323,12 @@ class VllmConfig:
+@@ -1174,34 +1355,12 @@ class VllmConfig:
              )
              self.compilation_config.mode = CompilationMode.NONE
  
@@ -1720,7 +1808,20 @@ index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32
                  "torch.compile pipeline. Equivalent to -cc.mode=none."
              )
              self.compilation_config.mode = CompilationMode.NONE
-@@ -1276,7 +1403,8 @@ class VllmConfig:
+@@ -1241,6 +1400,12 @@ class VllmConfig:
+             else:
+                 self.compilation_config.mode = CompilationMode.NONE
+ 
++        # DeepSeek-V4 + torch.compile is not proven lossless on the SM12x/DSpark
++        # production stack (regular FULL_DECODE_ONLY and FULL_AND_PIECEWISE both
++        # produced garbled outputs under dual-GB10 TP=2). Keep CUDA graphs, but
++        # refuse Inductor/Dynamo compile unless explicitly opted in.
++        self._maybe_force_dsv4_torch_compile_off()
++
+         # By default, enable torch wrapping only when using custom Inductor lowering
+         if self.compilation_config.ir_enable_torch_wrap is None:
+             self.compilation_config.ir_enable_torch_wrap = (
+@@ -1276,7 +1441,8 @@ class VllmConfig:
          if (
              self.compilation_config.cudagraph_mode.requires_piecewise_compilation()
              and self.compilation_config.mode != CompilationMode.VLLM_COMPILE
@@ -1730,7 +1831,7 @@ index 4b4a97f41b6b3e67fb46b1407b501ec90072b0f9..b9d4b7cb5c6c01d398de3bfef6986e32
          ):
              logger.info(
                  "Cudagraph mode %s is not compatible with compilation mode %s."
-@@ -1512,12 +1640,17 @@ class VllmConfig:
+@@ -1512,12 +1678,17 @@ class VllmConfig:
              if self.compilation_config.cudagraph_mode.requires_piecewise_compilation():
                  assert (
                      self.compilation_config.mode == CompilationMode.VLLM_COMPILE
@@ -4850,10 +4951,17 @@ index 9fa4e1c11b9448efcfaaecdd4021df2ebdc5def2..a3890a438b95294086f3d90217a0ffa6
                  # Gather compressed KV
                  assert attn_metadata is not None
 diff --git a/vllm/models/deepseek_v4/nvidia/model.py b/vllm/models/deepseek_v4/nvidia/model.py
-index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641e1be2fb8 100644
+index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..c3263e5fbc3aa21a32ec4cbf23828957ff39ef21 100644
 --- a/vllm/models/deepseek_v4/nvidia/model.py
 +++ b/vllm/models/deepseek_v4/nvidia/model.py
-@@ -9,6 +9,7 @@ import torch
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++import os
+ import typing
+ from collections.abc import Callable, Iterable
+ from itertools import islice
+@@ -9,6 +10,7 @@ import torch
  import torch.nn as nn
  
  import vllm.envs as envs
@@ -4861,7 +4969,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  from vllm.config import VllmConfig
  from vllm.distributed import (
      get_ep_group,
-@@ -18,13 +19,7 @@ from vllm.distributed import (
+@@ -18,13 +20,7 @@ from vllm.distributed import (
  )
  from vllm.distributed.eplb.eplb_state import EplbLayerState
  from vllm.forward_context import get_forward_context, is_forward_context_available
@@ -4876,7 +4984,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  from vllm.model_executor.layers.activation import SiluAndMul, SiluAndMulWithClamp
  from vllm.model_executor.layers.fused_moe import (
      FusedMoE,
-@@ -65,7 +60,10 @@ from vllm.model_executor.models.utils import (
+@@ -65,7 +61,10 @@ from vllm.model_executor.models.utils import (
      maybe_prefix,
  )
  from vllm.model_executor.utils import set_weight_attrs
@@ -4888,7 +4996,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  from vllm.models.deepseek_v4.nvidia.flashinfer_sparse import (
      DeepseekV4FlashInferMLAAttention,
      DeepseekV4FlashInferSM120Attention,
-@@ -74,10 +72,16 @@ from vllm.models.deepseek_v4.nvidia.flashmla import DeepseekV4FlashMLAAttention
+@@ -74,10 +73,16 @@ from vllm.models.deepseek_v4.nvidia.flashmla import DeepseekV4FlashMLAAttention
  from vllm.models.deepseek_v4.nvidia.ops.prepare_megamoe import prepare_megamoe_inputs
  from vllm.platforms import current_platform
  from vllm.sequence import IntermediateTensors
@@ -4905,7 +5013,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  
  class DeepseekV4MLP(nn.Module):
      def __init__(
-@@ -819,6 +823,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -819,6 +824,7 @@ class DeepseekV4DecoderLayer(nn.Module):
          self.hc_sinkhorn_iters = config.hc_sinkhorn_iters
          self.hc_eps = config.hc_eps
          self.hc_post_alpha = 2.0
@@ -4913,7 +5021,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
          mix_hc = (2 + self.hc_mult) * self.hc_mult
          hc_dim = self.hc_mult * self.hidden_size
          self.hc_attn_fn = nn.Parameter(
-@@ -828,7 +833,6 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -828,7 +834,6 @@ class DeepseekV4DecoderLayer(nn.Module):
              ),
              requires_grad=False,
          )
@@ -4921,7 +5029,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
          self.hc_ffn_fn = nn.Parameter(
              torch.empty(
                  (mix_hc, hc_dim),
-@@ -877,40 +881,23 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -877,40 +882,23 @@ class DeepseekV4DecoderLayer(nn.Module):
          attn_norm_weight = self.attn_norm.weight.data
          attn_norm_eps = self.attn_norm.variance_epsilon
          if residual is None:
@@ -4978,7 +5086,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
                  x,
                  residual,
                  post_mix,
-@@ -927,6 +914,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -927,6 +915,7 @@ class DeepseekV4DecoderLayer(nn.Module):
                  tile_n=1,
                  norm_weight=attn_norm_weight,
                  norm_eps=attn_norm_eps,
@@ -4986,7 +5094,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
              )
  
          # attn_norm is fused into mhc_pre_tilelang / mhc_fused_post_pre above.
-@@ -934,7 +922,7 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -934,7 +923,7 @@ class DeepseekV4DecoderLayer(nn.Module):
  
          ffn_norm_weight = self.ffn_norm.weight.data
          ffn_norm_eps = self.ffn_norm.variance_epsilon
@@ -4995,7 +5103,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
              x,
              residual,
              post_mix,
-@@ -951,12 +939,14 @@ class DeepseekV4DecoderLayer(nn.Module):
+@@ -951,12 +940,16 @@ class DeepseekV4DecoderLayer(nn.Module):
              tile_n=1,
              norm_weight=ffn_norm_weight,
              norm_eps=ffn_norm_eps,
@@ -5006,11 +5114,13 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
          return x, residual, post_mix, res_mix
  
  
-+@support_torch_compile
++@support_torch_compile(
++    enable_if=lambda cfg: os.environ.get("VLLM_DSV4_ENABLE_TORCH_COMPILE", "0") == "1"
++)
  class DeepseekV4Model(nn.Module, EagleModelMixin):
      def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
          super().__init__()
-@@ -981,11 +971,8 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -981,11 +974,8 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
          self.hc_dim = self.hc_mult * config.hidden_size
          self.rms_norm_eps = config.rms_norm_eps
  
@@ -5024,7 +5134,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  
          # Reserved topk indices buffer for all Indexer layers to reuse.
          self.topk_indices_buffer = torch.empty(
-@@ -1089,6 +1076,10 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -1089,6 +1079,10 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
                  hidden_states = inputs_embeds
              else:
                  hidden_states = self.embed_input_ids(input_ids)
@@ -5035,7 +5145,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
          else:
              assert intermediate_tensors is not None
              hidden_states = intermediate_tensors["hidden_states"]
-@@ -1113,7 +1104,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -1113,7 +1107,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
              )
              if idx + 1 in self.aux_hidden_state_layers:
                  # Reconstruct the aux hidden state for draft models
@@ -5044,7 +5154,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
                      hidden_states, residual, post_mix, res_mix
                  )
                  aux_hidden_states.append(aux_recon.mean(dim=1))
-@@ -1123,7 +1114,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -1123,7 +1117,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
              if self.end_layer in self.aux_hidden_state_layers:
                  hidden_states = final_aux_recon
              else:
@@ -5053,7 +5163,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
                      hidden_states, residual, post_mix, res_mix
                  )
  
-@@ -1134,7 +1125,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -1134,7 +1128,7 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
          num_tokens = hidden_states.shape[0]
          self._mtp_hidden_buffer[:num_tokens].copy_(hidden_states.flatten(1))
  
@@ -5062,7 +5172,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
              hidden_states,
              self.hc_head_fn,
              self.hc_head_scale,
-@@ -1296,18 +1287,6 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
+@@ -1296,18 +1290,6 @@ class DeepseekV4Model(nn.Module, EagleModelMixin):
          for layer in islice(self.layers, self.start_layer, self.end_layer):
              layer.ffn.finalize_mega_moe_weights()
  
@@ -5081,7 +5191,7 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  def _make_deepseek_v4_weights_mapper(expert_dtype: str) -> WeightsMapper:
      if expert_dtype == "fp4":
          # MXFP4 experts use Mxfp4MoEMethod, which registers scales as
-@@ -1469,7 +1448,6 @@ class DeepseekV4ForCausalLM(
+@@ -1469,7 +1451,6 @@ class DeepseekV4ForCausalLM(
          loader = AutoWeightsLoader(self, skip_substrs=["mtp."])
          loaded_params = loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
          self.model.finalize_mega_moe_weights()
@@ -5090,10 +5200,18 @@ index ddc2fe0f4bc20224f11c0e8e17ca7b9a0327099c..575699260f4c90483faf8d5a3d982641
  
      def get_expert_mapping(self) -> list[tuple[str, str, int, str]]:
 diff --git a/vllm/models/deepseek_v4/nvidia/mtp.py b/vllm/models/deepseek_v4/nvidia/mtp.py
-index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee50130770 100644
+index 64715deae99bf67e8112058d52f1d85bafbff3ae..673da570346a952b2d421337760606fb6376be9d 100644
 --- a/vllm/models/deepseek_v4/nvidia/mtp.py
 +++ b/vllm/models/deepseek_v4/nvidia/mtp.py
-@@ -18,16 +18,14 @@ import regex as re
+@@ -11,6 +11,7 @@ pieces that have no analogue in V3/V32:
+   * V4-specific checkpoint weight-name remapping in ``load_weights``.
+ """
+ 
++import os
+ import typing
+ from collections.abc import Callable, Iterable
+ 
+@@ -18,16 +19,14 @@ import regex as re
  import torch
  import torch.nn as nn
  
@@ -5112,7 +5230,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
  from vllm.model_executor.layers.fused_moe import (
      fused_moe_make_expert_params_mapping,
  )
-@@ -41,6 +39,7 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
+@@ -41,6 +40,7 @@ from vllm.model_executor.model_loader.weight_utils import default_weight_loader
  from vllm.model_executor.models.deepseek_mtp import SharedHead
  from vllm.model_executor.models.deepseek_v2 import get_spec_layer_idx_from_weight_name
  from vllm.model_executor.models.utils import maybe_prefix
@@ -5120,7 +5238,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
  from vllm.models.deepseek_v4.common.ops import (
      fused_mtp_input_rmsnorm,
      mtp_shared_head_rmsnorm,
-@@ -54,6 +53,9 @@ from .model import (
+@@ -54,6 +54,9 @@ from .model import (
  
  logger = init_logger(__name__)
  
@@ -5130,7 +5248,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
  # MoE expert scales are fused into per-layer w13/w2 tensors. The exact
  # parameter suffix depends on which FusedMoE method handles the experts:
  # - fp4 experts (Mxfp4MoEMethod) register ``w{1,2,3}_weight_scale``;
-@@ -160,7 +162,7 @@ class DeepSeekV4MultiTokenPredictorLayer(nn.Module):
+@@ -160,7 +163,7 @@ class DeepSeekV4MultiTokenPredictorLayer(nn.Module):
          hidden_states, residual, post_mix, res_mix = self.mtp_block(
              positions=positions, x=hidden_states, input_ids=None
          )
@@ -5139,7 +5257,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
          # Return the flat pre-hc_head residual so it can be re-fed as the
          # next spec step's `previous_hidden_states` when
          # num_speculative_tokens > 1. hc_head is deferred to compute_logits.
-@@ -181,8 +183,8 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+@@ -181,8 +184,8 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
              dtype=torch.int32,
          )
  
@@ -5150,7 +5268,7 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
  
          # to map the exact layer index from weights
          self.layers = torch.nn.ModuleDict(
-@@ -240,7 +242,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+@@ -240,7 +243,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
          hidden_states = hidden_states.view(
              -1, mtp_layer.hc_mult, mtp_layer.config.hidden_size
          )
@@ -5159,11 +5277,13 @@ index 64715deae99bf67e8112058d52f1d85bafbff3ae..80798c2fbfc9dc149dc6b0f3c4e10dee
              hidden_states,
              mtp_layer.hc_head_fn,
              mtp_layer.hc_head_scale,
-@@ -257,6 +259,7 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
+@@ -257,6 +260,9 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
          return logits
  
  
-+@support_torch_compile
++@support_torch_compile(
++    enable_if=lambda cfg: os.environ.get("VLLM_DSV4_ENABLE_TORCH_COMPILE", "0") == "1"
++)
  class DeepSeekV4MTP(nn.Module):
      def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
          super().__init__()

@@ -27,7 +27,7 @@
   },
   "port_patch": {
     "path": "recipe/patches/vllm-v0.26.0-dspark-sm121.patch",
-    "sha256": "9332f13b29a786bca69e1be6df5df71a78f91e4f15b707d796f98cf13ae7f776"
+    "sha256": "17432713400bcda550063bd11939a625d290d5d28e53ef05fd1360166749acd5"
   },
   "schema_version": 1,
   "vllm": {

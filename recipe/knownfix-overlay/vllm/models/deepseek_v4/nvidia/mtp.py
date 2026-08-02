@@ -11,6 +11,7 @@ pieces that have no analogue in V3/V32:
   * V4-specific checkpoint weight-name remapping in ``load_weights``.
 """
 
+import os
 import typing
 from collections.abc import Callable, Iterable
 
@@ -259,7 +260,9 @@ class DeepSeekV4MultiTokenPredictor(nn.Module):
         return logits
 
 
-@support_torch_compile
+@support_torch_compile(
+    enable_if=lambda cfg: os.environ.get("VLLM_DSV4_ENABLE_TORCH_COMPILE", "0") == "1"
+)
 class DeepSeekV4MTP(nn.Module):
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
         super().__init__()

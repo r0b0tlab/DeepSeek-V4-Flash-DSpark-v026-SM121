@@ -983,6 +983,38 @@ class VllmConfig:
         )
         self.compilation_config.cudagraph_mode = CUDAGraphMode.PIECEWISE
 
+    def _maybe_force_dsv4_torch_compile_off(self) -> None:
+        """Force CompilationMode.NONE for DeepSeek-V4 unless explicitly opted in.
+
+        On SM12x dual-GB10 + DSpark, VLLM_COMPILE / Dynamo paths have been
+        observed to serve garbled content while still completing graph capture.
+        Fail closed to the proven lossless path (mode=NONE + regular CUDA
+        graphs). Opt in only for diagnostic work via
+        VLLM_DSV4_ENABLE_TORCH_COMPILE=1.
+        """
+        if self.model_config is None:
+            return
+        if self.compilation_config.mode in (None, CompilationMode.NONE):
+            return
+        architectures = list(getattr(self.model_config, "architectures", None) or [])
+        if not any("DeepseekV4" in arch for arch in architectures):
+            return
+        allow = os.environ.get("VLLM_DSV4_ENABLE_TORCH_COMPILE", "0") == "1"
+        if allow:
+            logger.warning_once(
+                "VLLM_DSV4_ENABLE_TORCH_COMPILE=1: allowing torch.compile for "
+                "DeepSeek-V4. This path is diagnostic-only until proven lossless."
+            )
+            return
+        logger.warning_once(
+            "DeepSeek-V4 torch.compile is disabled by default for lossless "
+            "serving (requested mode=%s). Forcing CompilationMode.NONE while "
+            "keeping the configured CUDA graph mode. Set "
+            "VLLM_DSV4_ENABLE_TORCH_COMPILE=1 only for diagnostic overrides.",
+            getattr(self.compilation_config.mode, "name", self.compilation_config.mode),
+        )
+        self.compilation_config.mode = CompilationMode.NONE
+
     def _maybe_disable_dynamic_sd_for_data_parallel(self) -> None:
         speculative_config = self.speculative_config
         if (
@@ -1367,6 +1399,12 @@ class VllmConfig:
                 self.compilation_config.mode = CompilationMode.VLLM_COMPILE
             else:
                 self.compilation_config.mode = CompilationMode.NONE
+
+        # DeepSeek-V4 + torch.compile is not proven lossless on the SM12x/DSpark
+        # production stack (regular FULL_DECODE_ONLY and FULL_AND_PIECEWISE both
+        # produced garbled outputs under dual-GB10 TP=2). Keep CUDA graphs, but
+        # refuse Inductor/Dynamo compile unless explicitly opted in.
+        self._maybe_force_dsv4_torch_compile_off()
 
         # By default, enable torch wrapping only when using custom Inductor lowering
         if self.compilation_config.ir_enable_torch_wrap is None:
