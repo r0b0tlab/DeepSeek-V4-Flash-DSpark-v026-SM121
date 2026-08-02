@@ -135,10 +135,12 @@ esac
 }
 
 case "${CUDAGRAPH_IMPLEMENTATION}:${CUDAGRAPH_STRICT}" in
-  regular:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"regular","cudagraph_strict":true}' ;;
-  breakable:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"breakable","cudagraph_strict":true}' ;;
-  regular:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"regular","cudagraph_strict":false}' ;;
-  breakable:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":2,"cudagraph_implementation":"breakable","cudagraph_strict":false}' ;;
+  # Regular: decode-only full graphs + CompilationMode.NONE (lossless DSV4 path).
+  regular:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_implementation":"regular","cudagraph_strict":true}' ;;
+  regular:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_implementation":"regular","cudagraph_strict":false}' ;;
+  # Breakable requires piecewise capture (BreakableCUDAGraphWrapper).
+  breakable:1) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":"PIECEWISE","cudagraph_implementation":"breakable","cudagraph_strict":true}' ;;
+  breakable:0) COMPILATION_CONFIG_JSON='{"mode":0,"cudagraph_mode":"PIECEWISE","cudagraph_implementation":"breakable","cudagraph_strict":false}' ;;
   *) fail "unsupported CUDA graph selector/strictness pair" ;;
 esac
 # Optional exact override for recovery experiments (must remain valid JSON).
