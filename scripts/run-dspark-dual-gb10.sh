@@ -118,7 +118,7 @@ case "${QUALIFICATION_MODE}" in
   long-1m)
     required_max_model_len=1048576
     required_max_num_seqs=1
-    required_max_num_batched_tokens=8192
+    required_max_num_batched_tokens=32768
     required_enforce_eager=0
     required_strict=1
     [[ "${CUDAGRAPH_IMPLEMENTATION}" == "regular" ]] || fail "1M qualification requires regular graphs"
