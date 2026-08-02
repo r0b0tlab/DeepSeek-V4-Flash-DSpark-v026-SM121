@@ -78,8 +78,17 @@ fail() {
 [[ "${CUDAGRAPH_IMPLEMENTATION}" =~ ^(regular|breakable)$ ]] || fail "CUDAGRAPH_IMPLEMENTATION must be regular or breakable"
 [[ "${CUDAGRAPH_STRICT}" =~ ^[01]$ ]] || fail "CUDAGRAPH_STRICT must be 0 or 1"
 [[ "${ALLOW_EXPERIMENTAL_PROFILE}" =~ ^[01]$ ]] || fail "ALLOW_EXPERIMENTAL_PROFILE must be 0 or 1"
-[[ "${GPU_MEMORY_UTILIZATION}" == "0.835" ]] || fail "GPU_MEMORY_UTILIZATION must remain 0.835"
-[[ "${KV_CACHE_MEMORY_BYTES}" == "15998753178" ]] || fail "KV_CACHE_MEMORY_BYTES must remain 15998753178"
+# Production concurrency profile pins memory; long-1m may raise util and auto-size KV for max context.
+if [[ "${QUALIFICATION_MODE}" == "long-1m" ]]; then
+  [[ "${GPU_MEMORY_UTILIZATION}" =~ ^0\.(8[5-9]|9[0-5])$ ]] \
+    || fail "long-1m GPU_MEMORY_UTILIZATION must be 0.85-0.95 (got ${GPU_MEMORY_UTILIZATION})"
+  if [[ "${KV_CACHE_MEMORY_BYTES}" != "auto" && "${KV_CACHE_MEMORY_BYTES}" != "0" ]]; then
+    [[ "${KV_CACHE_MEMORY_BYTES}" =~ ^[0-9]+$ ]] || fail "long-1m KV_CACHE_MEMORY_BYTES must be auto|0|integer bytes"
+  fi
+else
+  [[ "${GPU_MEMORY_UTILIZATION}" == "0.835" ]] || fail "GPU_MEMORY_UTILIZATION must remain 0.835"
+  [[ "${KV_CACHE_MEMORY_BYTES}" == "15998753178" ]] || fail "KV_CACHE_MEMORY_BYTES must remain 15998753178"
+fi
 
 for cache_path in "${HEAD_FLASHINFER_CACHE}" "${WORKER_FLASHINFER_CACHE}"; do
   [[ "${cache_path}" == /* ]] || fail "FlashInfer cache paths must be absolute: ${cache_path}"
@@ -151,6 +160,13 @@ fi
 V026_SERVER_ARGS="--optimization-level ${OPTIMIZATION_LEVEL} --performance-mode ${PERFORMANCE_MODE} --enable-flashinfer-autotune --jit-monitor-mode ${JIT_MONITOR_MODE}"
 if [[ "${ENFORCE_EAGER}" == "1" ]]; then
   EAGER_SERVER_ARG="--enforce-eager"
+fi
+if [[ "${KV_CACHE_MEMORY_BYTES}" == "auto" || "${KV_CACHE_MEMORY_BYTES}" == "0" || -z "${KV_CACHE_MEMORY_BYTES}" ]]; then
+  KV_CACHE_MEMORY_ARG=""
+  echo "KV cache: auto-profile (no --kv-cache-memory-bytes pin)"
+else
+  KV_CACHE_MEMORY_ARG="--kv-cache-memory-bytes ${KV_CACHE_MEMORY_BYTES}"
+  echo "KV cache: pinned bytes=${KV_CACHE_MEMORY_BYTES}"
 fi
 
 common_args=(
@@ -226,7 +242,7 @@ exec "\${VLLM_BIN}" serve /model \\
   --max-num-seqs "${MAX_NUM_SEQS}" \\
   --max-num-batched-tokens "${MAX_NUM_BATCHED_TOKENS}" \\
   --gpu-memory-utilization "${GPU_MEMORY_UTILIZATION}" \\
-  --kv-cache-memory-bytes "${KV_CACHE_MEMORY_BYTES}" \\
+  ${KV_CACHE_MEMORY_ARG} \\
   --enable-prefix-caching \\
   --speculative-config '{"method":"dspark","num_speculative_tokens":${SPEC_TOKENS}}' \\
   --tokenizer-mode deepseek_v4 \\
