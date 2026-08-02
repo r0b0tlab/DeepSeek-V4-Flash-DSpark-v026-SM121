@@ -6,14 +6,19 @@ Maintained by [r0b0tlab](https://github.com/r0b0tlab). This is not an official D
 
 ## Release state
 
-`native-cudagraph-v1` is a release candidate until the exact immutable image passes dual-rank identity, regular capture/replay, correctness, performance, quality, soak, and long-context gates. Compilation progress, API startup, or source-overlay tests alone are not release evidence.
+`native-cudagraph-v11` is the frozen **lossless regular CUDA-graph candidate** for dual-GB10/SM121.
+It is not a full release until quality/soak/long-context gates complete. Compilation progress,
+API startup, or source-overlay tests alone are not release evidence.
 
 Current native runtime contract:
 
 ```text
 vLLM upstream       568afb3a13806beb53bb2e6bd518269357b237c0
-integrated source   b899967182939e55303b3158e1cc88f51990a2b4
+integrated source   fbad93432ebf60c8345397b3032fe03bf5d239cc
+wrapper freeze pin  cc6b2be9baa75d227f4f54d45bbbc98fb5b64094  (image OCI revision)
 package version     0.26.0+dspark.sm121.3
+immutable image     sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b
+image tag           dspark-r0b0tlab:production-v026-b12x-native-v11
 model revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
 TP                   2
 speculative method  dspark
@@ -21,16 +26,22 @@ speculative K       6
 KV cache             nvfp4_ds_mla
 MoE backend          flashinfer_b12x
 production context   327680
+compile mode         NONE (DeepSeek-V4 torch.compile disabled by default)
+cudagraph mode       FULL_DECODE_ONLY
 production selector  regular (strict)
 ```
 
 The public native selector is:
 
 ```json
-{"cudagraph_implementation":"regular","cudagraph_strict":true}
+{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_implementation":"regular","cudagraph_strict":true}
 ```
 
-Supported values are `auto`, `regular`, and `breakable`. `standard` is not an alias. `VLLM_USE_BREAKABLE_CUDAGRAPH` is compatibility-only and is absent from normal profiles.
+DeepSeek-V4 `torch.compile` remains opt-in only via `VLLM_DSV4_ENABLE_TORCH_COMPILE=1` and is
+**not** production-qualified on this stack (compile-on paths produced garbled output under dual-GB10).
+
+Supported cudagraph selector values are `auto`, `regular`, and `breakable`. `standard` is not an alias.
+`VLLM_USE_BREAKABLE_CUDAGRAPH` is compatibility-only and is absent from normal profiles.
 
 ## Profiles
 
@@ -64,7 +75,7 @@ scripts/build-knownfix-image.sh
 
 The build script is single-shot: it refuses a dirty tree or existing output tag, verifies deterministic materialization, builds one thin image from exact parent `sha256:f965f823…`, validates labels and RootFS ancestry, then runs GPU capability and runtime audits.
 
-The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `c555d3f0…`; it also pins the integrated vLLM commit, cumulative patch, and compile-safe multi-stream policy. Both-rank runtime identity checks the mount mode and in-container bytes.
+The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `f6777b31…`; it also pins the integrated vLLM commit, cumulative patch, and compile-safe multi-stream policy. Both-rank runtime identity checks the mount mode and in-container bytes.
 
 ## Runtime qualification
 
@@ -75,7 +86,7 @@ python3 scripts/runtime_gate.py \
   --worker-host <worker-ip> \
   --expected-image-id sha256:<exact-id> \
   --expected-source-revision <wrapper-sha> \
-  --expected-integrated-vllm-commit b899967182939e55303b3158e1cc88f51990a2b4 \
+  --expected-integrated-vllm-commit fbad93432ebf60c8345397b3032fe03bf5d239cc \
   --expected-profile production \
   --expected-cudagraph-implementation regular \
   --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \

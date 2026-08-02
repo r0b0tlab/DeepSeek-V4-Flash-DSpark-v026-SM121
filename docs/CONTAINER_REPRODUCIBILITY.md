@@ -42,7 +42,7 @@ Commit the wrapper first and verify both repositories are clean. Ensure the outp
 VLLM_SOURCE_TREE=/absolute/path/to/vllm-v026-native-cudagraph \
   scripts/ci-verify.sh
 scripts/build-knownfix-image.sh \
-  dspark-r0b0tlab:production-v026-b12x-native-v7
+  dspark-r0b0tlab:production-v026-b12x-native-v11
 ```
 
 The recipe does not rebuild native extensions or reinstall NCCL. It overlays only audited Python source, updates installed vLLM metadata from `.2` to `.3`, installs the native entrypoint and evidence files, and labels the exact source/model/runtime contract.
@@ -61,16 +61,16 @@ A JSON receipt is atomically written under `${HOME}/artifacts/dspark-v026/`.
 ## Transfer once, never rebuild on the worker
 
 ```bash
-docker image save dspark-r0b0tlab:production-v026-b12x-native-v7 | \
+docker image save dspark-r0b0tlab:production-v026-b12x-native-v11 | \
   ssh 192.168.0.2 docker image load
 ```
 
 Record and compare on both nodes:
 
 ```bash
-docker image inspect dspark-r0b0tlab:production-v026-b12x-native-v7 --format '{{.Id}}'
+docker image inspect dspark-r0b0tlab:production-v026-b12x-native-v11 --format '{{.Id}}'
 ssh 192.168.0.2 docker image inspect \
-  dspark-r0b0tlab:production-v026-b12x-native-v7 --format '{{.Id}}'
+  dspark-r0b0tlab:production-v026-b12x-native-v11 --format '{{.Id}}'
 ```
 
 The IDs must be byte-identical. Launchers then use the immutable ID, not the tag.
