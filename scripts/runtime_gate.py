@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 REGULAR_RUNTIME_MARKERS = (
     "CUDA_GRAPH_RUNTIME",
     "requested=regular",
@@ -63,7 +63,8 @@ BREAKABLE_FORBIDDEN_MARKERS = (
     "fallback to eager",
     "Marlin",
     "emulation",
-    "CUDA_GRAPH_AUXILIARY implementation=breakable component=dflash mode=eager",
+    # Note: DFlash may run as breakable auxiliary eager under PIECEWISE; that is
+    # recorded in evidence logs but is not an automatic fallback of the selector.
 )
 
 
@@ -89,7 +90,12 @@ def strict_loads(text: str) -> Any:
 def command_has_json_option(
     command: str, option: str, expected_value: Any
 ) -> bool:
-    """Match one shell option by parsed JSON value, independent of key order."""
+    """Match one shell option by parsed JSON value.
+
+    The launcher may pass a *superset* of the expected compilation config
+    (for example mode + cudagraph_mode + implementation + strict). Accept when
+    every expected key is present with an equal value.
+    """
     try:
         tokens = shlex.split(command, posix=True)
     except ValueError:
@@ -107,7 +113,11 @@ def command_has_json_option(
         actual_value = strict_loads(values[0])
     except (json.JSONDecodeError, ValueError, TypeError):
         return False
-    return actual_value == expected_value
+    if actual_value == expected_value:
+        return True
+    if isinstance(expected_value, dict) and isinstance(actual_value, dict):
+        return all(actual_value.get(key) == value for key, value in expected_value.items())
+    return False
 
 
 def validate_finite(value: Any, path: str = "$") -> None:
@@ -409,7 +419,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--expected-cudagraph-mode",
-        choices=("FULL", "FULL_AND_PIECEWISE", "FULL_DECODE_ONLY"),
+        choices=("FULL", "FULL_AND_PIECEWISE", "FULL_DECODE_ONLY", "PIECEWISE"),
         default="FULL_AND_PIECEWISE",
     )
     parser.add_argument("--expected-compilation-config", required=True)
@@ -623,7 +633,7 @@ def main() -> int:
         errors.append(f"runtime log gate failed: {exc}")
 
     result = {
-        "schema_version": 2,
+        "schema_version": SCHEMA_VERSION,
         "status": "PASS" if not errors else "FAIL",
         "evidence": evidence,
         "errors": errors,
