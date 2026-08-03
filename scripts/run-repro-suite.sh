@@ -59,17 +59,23 @@ log "API origin=$API"
 
 GATE_ARGS=(
   --container "$CONTAINER"
-  --expected-implementation regular
-  --expected-strict
-  --expected-cudagraph-mode FULL_DECODE_ONLY
-  --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}'
+  --worker-host "${WORKER_HOST:-192.168.0.2}"
   --base-url "$API"
   --model "$MODEL"
-  --out "$OUT/runtime-gate.json"
+  --expected-image-id "${EXPECTED_IMAGE_ID:-sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b}"
+  --expected-source-revision "${EXPECTED_SOURCE_REVISION:-cc6b2be9baa75d227f4f54d45bbbc98fb5b64094}"
+  --expected-model-revision "${EXPECTED_MODEL_REVISION:-9e165c30e2704aec5d9d593cce3eebd58bbef1cb}"
+  --expected-integrated-vllm-commit "${EXPECTED_INTEGRATED_VLLM_COMMIT:-fbad93432ebf60c8345397b3032fe03bf5d239cc}"
+  --expected-vllm-version "${EXPECTED_VLLM_VERSION:-0.26.0+dspark.sm121.3}"
+  --expected-profile "${EXPECTED_PROFILE:-production}"
+  --expected-cudagraph-implementation regular
+  --expected-cudagraph-mode FULL_DECODE_ONLY
+  --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}'
+  --expected-runtime-audit-manifest-sha256 "${EXPECTED_RUNTIME_AUDIT_MANIFEST_SHA256:-f6777b31e8c8977361d629ca99c37a199d3b52b9abc134f1de624eb202f083a9}"
+  --expected-optimization-level 2
+  --expected-performance-mode balanced
+  --output "$OUT/runtime-gate.json"
 )
-if [[ -n "$WORKER_HOST" ]]; then
-  GATE_ARGS+=(--worker-host "$WORKER_HOST")
-fi
 log "runtime_gate..."
 python3 "$ROOT/scripts/runtime_gate.py" "${GATE_ARGS[@]}" 2>&1 | tee "$OUT/runtime-gate.log" || log "runtime_gate non-zero"
 
