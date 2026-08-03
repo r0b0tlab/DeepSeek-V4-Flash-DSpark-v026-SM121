@@ -107,9 +107,17 @@ case "${QUALIFICATION_MODE}" in
   production)
     required_max_model_len=327680
     required_max_num_seqs=16
-    required_max_num_batched_tokens=8192
+    required_max_num_batched_tokens=16384
     required_enforce_eager=0
     required_strict=1
+    ;;
+  breakable-ab)
+    required_max_model_len=327680
+    required_max_num_seqs=16
+    required_max_num_batched_tokens=16384
+    required_enforce_eager=0
+    required_strict=1
+    [[ "${CUDAGRAPH_IMPLEMENTATION}" == "breakable" ]] || fail "breakable-ab requires breakable selector"
     ;;
   c1-300k-knownfix)
     required_max_model_len=327680
