@@ -1,126 +1,162 @@
 # DeepSeek-V4-Flash-DSpark · vLLM 0.26 · SM121
 
-Reproducible dual-GB10 package for `deepseek-ai/DeepSeek-V4-Flash-0731` using native regular CUDA graphs in vLLM.
+Reproducible dual-GB10 package for `deepseek-ai/DeepSeek-V4-Flash-0731` using **native regular CUDA graphs** in vLLM.
 
-Maintained by [r0b0tlab](https://github.com/r0b0tlab). This is not an official DeepSeek or vLLM release. Model weights are not redistributed.
+Maintained by [r0b0tlab](https://github.com/r0b0tlab). Not an official DeepSeek or vLLM release. Model weights are not redistributed.
 
-## Release state
+**Agents:** read [`AGENTS.md`](AGENTS.md) first — it is the ready-to-run contract (optimal configs, gates, NIAH rules, fail-closed policy).
 
-`native-cudagraph-v11` is the frozen **lossless regular CUDA-graph candidate** for dual-GB10/SM121.
-It is not a full release until quality/soak/long-context gates complete. Compilation progress,
-API startup, or source-overlay tests alone are not release evidence.
+## Optimal runtime (frozen v11)
 
-Current native runtime contract:
-
-```text
-vLLM upstream       568afb3a13806beb53bb2e6bd518269357b237c0
-integrated source   fbad93432ebf60c8345397b3032fe03bf5d239cc
-wrapper freeze pin  cc6b2be9baa75d227f4f54d45bbbc98fb5b64094  (image OCI revision)
-package version     0.26.0+dspark.sm121.3
-immutable image     sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b
-image tag           dspark-r0b0tlab:production-v026-b12x-native-v11
-model revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
-TP                   2
-speculative method  dspark
-speculative K       6
-KV cache             nvfp4_ds_mla
-MoE backend          flashinfer_b12x
-production context   327680
-compile mode         NONE (DeepSeek-V4 torch.compile disabled by default)
-cudagraph mode       FULL_DECODE_ONLY
-production selector  regular (strict)
-```
-
-The public native selector is:
+| | Production (default) | Max-context 1M |
+|--|--|--|
+| Profile | `profiles/dspark-r0b0tlab-production.env` | `profiles/dspark-r0b0tlab-1m.env` |
+| Image | `dspark-r0b0tlab:production-v026-b12x-native-v11` | same |
+| Image ID | `sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b` | same |
+| Selector | regular + strict | regular + strict |
+| Compile | NONE | NONE |
+| Graph mode | FULL_DECODE_ONLY | FULL_DECODE_ONLY |
+| max_model_len | 327680 | **1048576** |
+| max_num_seqs | 16 | **1** |
+| max_num_batched_tokens | 16384 | **8192** (do not raise) |
+| GPU util | 0.835 | 0.88 |
+| KV bytes | pinned 15998753178 | **auto** |
+| K / KV / MoE | 6 / nvfp4_ds_mla / flashinfer_b12x | same |
 
 ```json
 {"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_implementation":"regular","cudagraph_strict":true}
 ```
 
-DeepSeek-V4 `torch.compile` remains opt-in only via `VLLM_DSV4_ENABLE_TORCH_COMPILE=1` and is
-**not** production-qualified on this stack (compile-on paths produced garbled output under dual-GB10).
+**Why batched=8192 on 1M:** 16384 shrinks auto-KV to ~642k tokens; 32768 fails engine start (activation vs KV). Measured long-1m KV with 8192 ≈ **1.25M tokens** (holds full 1M).
 
-Supported cudagraph selector values are `auto`, `regular`, and `breakable`. `standard` is not an alias.
-`VLLM_USE_BREAKABLE_CUDAGRAPH` is compatibility-only and is absent from normal profiles.
+`torch.compile` stays off unless `VLLM_DSV4_ENABLE_TORCH_COMPILE=1` (not production-qualified — garbled output on dual-GB10).
 
-## Profiles
-
-- `profiles/dspark-r0b0tlab-production.env`: strict regular, C16, 327680.
-- `profiles/dspark-r0b0tlab-breakable-ab.env`: matched A/B and rollback; differs from production only by selector.
-- `profiles/dspark-r0b0tlab-c1-300k-knownfix.env`: strict regular, C1, fixed 8192 batched-token setting.
-- `profiles/dspark-r0b0tlab-eager-diagnostic.env`: explicit diagnostic only.
-- `profiles/dspark-r0b0tlab-1m.env`: strict regular capacity qualification only; it must fail closed if the fixed allocation is physically insufficient.
-
-Load one profile and launch:
+## Quick start
 
 ```bash
-set -a
-source profiles/dspark-r0b0tlab-production.env
-set +a
-MASTER_ADDR=192.168.0.1 WORKER_HOST=192.168.0.2 \
+cd /path/to/this/repo
+# optional: export DSPARK_REPO_ROOT=$PWD
+set -a && source profiles/dspark-r0b0tlab-production.env && set +a
+export RUNTIME_AUDIT_MANIFEST=$PWD/recipe/runtime-manifest.vllm-sm121.3.json
+export DSPARK_RUNTIME_AUDIT_MANIFEST=$RUNTIME_AUDIT_MANIFEST
+MASTER_ADDR=<head-ip> WORKER_HOST=<worker-ip> \
   scripts/run-dspark-dual-gb10.sh
 ```
 
-The launcher validates the exact model revision on both nodes, identical image IDs, OCI labels, ARM64/GB10/SM121 capability, vLLM selector capability, memory admission, and a clean wrapper revision before mutating containers. It launches by immutable image ID rather than mutable tag.
-
-## Build and reproduce
-
-See [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md). The short form is:
+Cold start is often 12–20 minutes. Then:
 
 ```bash
-VLLM_SOURCE_TREE=/absolute/path/to/vllm-v026-native-cudagraph \
+# both-rank gate
+python3 scripts/runtime_gate.py \
+  --container dspark_vllm --worker-host <worker-ip> \
+  --expected-implementation regular --expected-strict \
+  --expected-cudagraph-mode FULL_DECODE_ONLY \
+  --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
+  --base-url http://<head-ip>:8888 \
+  --model deepseek-v4-flash-dspark \
+  --out /tmp/runtime-gate.json
+
+# full in-repo repro suite
+scripts/run-repro-suite.sh \
+  --base-url http://<head-ip>:8888 \
+  --model deepseek-v4-flash-dspark \
+  --worker-host <worker-ip> \
+  --out /tmp/dspark-repro
+```
+
+### Systems benchmarks (r0b0bench ≥ 1.0.0rc2)
+
+Separate client. Standard systems package:
+
+`canary → bfcl_mt → bfcl_ast → latency → concurrency → throughput → niah`
+
+```bash
+r0b0bench run --profile systems \
+  --base-url http://<head>:8888/v1 \
+  --model deepseek-v4-flash-dspark \
+  --tokenizer /path/to/DeepSeek-V4-Flash-0731/hf \
+  --output /tmp/r0b0bench-out \
+  --only canary,bfcl_mt,bfcl_ast,latency,concurrency,throughput
+```
+
+Run **max-context NIAH on long-1m**, not production (production pinned KV ≈ 156k tokens):
+
+```bash
+set -a && source profiles/dspark-r0b0tlab-1m.env && set +a
+export RUNTIME_AUDIT_MANIFEST=$PWD/recipe/runtime-manifest.vllm-sm121.3.json
+MASTER_ADDR=<head> WORKER_HOST=<worker> scripts/run-dspark-dual-gb10.sh
+# after READY — client timeout for 90% should be hours (default 12h)
+python3 scripts/run-niah-max-context.py \
+  --base-url http://<head>:8888 \
+  --model deepseek-v4-flash-dspark \
+  --tokenizer /path/to/hf/tokenizer.json \
+  --timeout-s 43200 \
+  --out /tmp/niah-1m
+```
+
+### One-shot option-2 pack
+
+```bash
+scripts/run-option2-pubsuite.sh \
+  --out /tmp/option2-pubsuite \
+  --head <head-ip> --worker <worker-ip> \
+  --tokenizer /path/to/hf \
+  --r0b0bench-root /path/to/r0b0bench \
+  --bfcl-scripts /path/to/dsv4-bfcl-scripts \
+  --run-niah
+```
+
+## Identity pins
+
+```text
+package              0.26.0+dspark.sm121.3
+integrated_vllm      fbad93432ebf60c8345397b3032fe03bf5d239cc
+oci_source_revision  cc6b2be9baa75d227f4f54d45bbbc98fb5b64094
+model_revision       9e165c30e2704aec5d9d593cce3eebd58bbef1cb
+runtime_manifest     recipe/runtime-manifest.vllm-sm121.3.json
+manifest_sha256      f6777b31e8c8977361d629ca99c37a199d3b52b9abc134f1de624eb202f083a9
+```
+
+## Build
+
+See [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md) and [docs/NATIVE_V11_FREEZE.md](docs/NATIVE_V11_FREEZE.md).
+
+```bash
+VLLM_SOURCE_TREE=/absolute/path/to/vllm \
   scripts/ci-verify.sh
 scripts/build-knownfix-image.sh
 ```
 
-The build script is single-shot: it refuses a dirty tree or existing output tag, verifies deterministic materialization, builds one thin image from exact parent `sha256:f965f823…`, validates labels and RootFS ancestry, then runs GPU capability and runtime audits.
+## Profiles
 
-The exact parent audit manifest expects package `.2`. The child package is explicitly `.3`, so normal launch binds `recipe/runtime-manifest.vllm-sm121.3.json` read-only over the inherited audit path. Its SHA-256 is `f6777b31…`; it also pins the integrated vLLM commit, cumulative patch, and compile-safe multi-stream policy. Both-rank runtime identity checks the mount mode and in-container bytes.
+| Profile | Use |
+|---------|-----|
+| `production` | default serving, BFCL, concurrency, latency/throughput |
+| `1m` | max-context NIAH / 1M capacity |
+| `breakable-ab` | A/B rollback only |
+| `c1-300k-knownfix` | C1 long fixed-batch diagnostics |
+| `eager-diagnostic` | experimental (`ALLOW_EXPERIMENTAL_PROFILE=1`) |
 
-## Runtime qualification
+## Performance note
 
-After API readiness and at least one request has replayed a graph:
-
-```bash
-python3 scripts/runtime_gate.py \
-  --worker-host <worker-ip> \
-  --expected-image-id sha256:<exact-id> \
-  --expected-source-revision <wrapper-sha> \
-  --expected-integrated-vllm-commit fbad93432ebf60c8345397b3032fe03bf5d239cc \
-  --expected-profile production \
-  --expected-cudagraph-implementation regular \
-  --expected-compilation-config '{"cudagraph_implementation":"regular","cudagraph_strict":true}' \
-  --expected-runtime-audit-manifest-sha256 9690a7cb1b1ace2fe74652ab0b9c3cc59dd3c00987e4e2df4f17f9e247969140 \
-  --output /absolute/path/runtime-gate.json
-```
-
-Schema 2 requires both ranks to agree on image/source/model/config identity and prove:
-
-- native selector requested and resolved to `regular`;
-- graph mode is non-eager;
-- regular capture completed;
-- regular replay was observed;
-- DSpark, NVFP4 KV, FlashInfer B12X, and RDMA markers are present;
-- the exact `.3` audit expectation is present as one read-only mount on each rank;
-- no breakable, eager, Marlin, emulation, or fallback marker appears;
-- semantic, tool-call, and retrieval canaries pass naturally.
-
-## Performance claims
-
-Historical values from older images are comparison baselines only and do not qualify `native-cudagraph-v1`:
-
-- warm C1: breakable `74.55` vs regular `95.9 tok/s`;
-- C2 aggregate: `134.2` vs `151.8 tok/s`;
-- regular C4: `263.7 tok/s`;
-- regular C6: `340.5 tok/s`;
-- historical K7: C1 `82.98`, C16 `324.2 tok/s`.
-
-A new optimization claim requires matched image/model/config/prompt/timing identity, zero infrastructure failures, correctness gates, speculative acceptance `>=0.45`, and a material gain over the frozen baseline. Allowed semantic wording is: “the qualified test suite found no measured regression.”
+Historical breakable-vs-regular tables on older images are **baselines only**. On frozen v11 lossless NONE+FDO, measured dual-rank regular C1 ≈ **79–80 tok/s** with ~30% advantage over breakable A/B on the same image — **not** the historical 95.9 C1 floor. Publish only with matched identity + zero infra failures.
 
 ## Rollback
 
-Stop both containers, load `profiles/dspark-r0b0tlab-breakable-ab.env`, and relaunch the same immutable image ID. Do not rebuild, change K, alter KV allocation, or silently enable eager mode. See [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md).
+```bash
+set -a && source profiles/dspark-r0b0tlab-breakable-ab.env && set +a
+MASTER_ADDR=<head> WORKER_HOST=<worker> scripts/run-dspark-dual-gb10.sh
+```
 
-## License and credits
+Same immutable image ID. Do not rebuild to roll back.
 
-Repository documentation and packaging are MIT. Embedded vLLM changes remain Apache-2.0. DeepSeek model weights remain under their original terms. See `NOTICE` and `THIRD_PARTY_NOTICES.md`.
+## Docs
+
+- [AGENTS.md](AGENTS.md) — agent/operator ready-to-run
+- [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md) — suite details
+- [docs/CONTAINER_REPRODUCIBILITY.md](docs/CONTAINER_REPRODUCIBILITY.md) — image build
+- [docs/DSPARK_R0B0TLAB_1M.md](docs/DSPARK_R0B0TLAB_1M.md) — 1M notes
+
+## License
+
+MIT for packaging/docs. Embedded vLLM changes Apache-2.0. Model weights under upstream terms. See `NOTICE` and `THIRD_PARTY_NOTICES.md`.

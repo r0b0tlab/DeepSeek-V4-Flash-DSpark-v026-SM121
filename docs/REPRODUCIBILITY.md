@@ -1,86 +1,134 @@
-# Reproducibility suite — v0.26 optimized knownfix
+# Reproducibility suite — native-cudagraph-v11
 
 ## Immutable identity
-```
-image_id=sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6
-project=2a233e97ae6f0b0708b288326f3b6665918704e6
-vllm_integrated=851227a38976da600e1206663bf79d3e7e6e12f3
-upstream_vllm=568afb3a13806beb53bb2e6bd518269357b237c0
-parent_impl=511903311f3dfa2f399472ac08a9d509e55e37c7
-model_revision=913f0657a874f76844e2e91cbe706dbcaceeb6d7
-nccl_so_sha256=0bf24802ae809c796f216ec2a789c74e3dde8d31ac3c27aa068c8ef67e2436dc
+
+```text
+image_tag           dspark-r0b0tlab:production-v026-b12x-native-v11
+image_id            sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b
+package             0.26.0+dspark.sm121.3
+integrated_vllm     fbad93432ebf60c8345397b3032fe03bf5d239cc
+oci_source_rev      cc6b2be9baa75d227f4f54d45bbbc98fb5b64094
+model_revision      9e165c30e2704aec5d9d593cce3eebd58bbef1cb
+runtime_manifest    recipe/runtime-manifest.vllm-sm121.3.json
+manifest_sha256     f6777b31e8c8977361d629ca99c37a199d3b52b9abc134f1de624eb202f083a9
 ```
 
-## Build (ARM64 dual-node)
+Production CompilationConfig:
+
+```json
+{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_implementation":"regular","cudagraph_strict":true}
+```
+
+## Optimal engine configs
+
+### Production (serving / BFCL / concurrency)
+
+See `profiles/dspark-r0b0tlab-production.env`:
+
+- max_model_len=327680, max_num_seqs=16, max_num_batched_tokens=16384
+- gpu_memory_utilization=0.835, kv_cache_memory_bytes=15998753178
+- regular strict, NONE compile, FULL_DECODE_ONLY, K=6, nvfp4_ds_mla, b12x
+
+### Long-1M (max-context NIAH)
+
+See `profiles/dspark-r0b0tlab-1m.env`:
+
+- max_model_len=1048576, max_num_seqs=1
+- **max_num_batched_tokens=8192** (required for ≥1M KV tokens on dual-GB10)
+- gpu_memory_utilization=0.88, kv_cache_memory_bytes=**auto**
+- Measured auto-KV ≈ 1.25M tokens with this setting
+
+Batched token anti-patterns on dual-GB10 long-1m:
+
+| batched | Result |
+|--------:|--------|
+| 8192 | ~1.25M KV tokens — OK for full 1M |
+| 16384 | ~642k KV tokens — 90% of 1M fails capacity |
+| 32768 | engine fails start (KV need ~31 GiB, free ~16 GiB) |
+
+## Launch
+
 ```bash
-cd /path/to/DeepSeek-v4-Flash-DSpark-v026
-# materialize overlay from integrated worktree
-./scripts/materialize_knownfix.py \
-  --source /path/to/vllm-v026-knownfix-base \
-  --parent 511903311f3dfa2f399472ac08a9d509e55e37c7 \
-  --upstream 568afb3a13806beb53bb2e6bd518269357b237c0 \
-  --overlay recipe/knownfix-overlay \
-  --manifest recipe/knownfix-manifest.json \
-  --patch recipe/patches/vllm-v0.26.0-dspark-sm121.patch
-uv run --no-project --python 3.12 pytest -q tests/test_knownfix_overlay.py
-./scripts/ci-verify.sh
-ATTEMPT_ID=$(date -u +%Y%m%dT%H%MZ) ./scripts/build-knownfix-image.sh
-# identical load on worker
-docker save dspark-r0b0tlab:production-v026-b12x-knownfix | ssh worker docker load
-docker tag dspark-r0b0tlab:production-v026-b12x-knownfix dspark-r0b0tlab:production-v026-b12x-optimized
+cd /path/to/repo
+set -a && source profiles/dspark-r0b0tlab-production.env && set +a
+export RUNTIME_AUDIT_MANIFEST=$PWD/recipe/runtime-manifest.vllm-sm121.3.json
+export DSPARK_RUNTIME_AUDIT_MANIFEST=$RUNTIME_AUDIT_MANIFEST
+MASTER_ADDR=<head> WORKER_HOST=<worker> scripts/run-dspark-dual-gb10.sh
 ```
 
-## Launch profiles
-### A) Production concurrency / decode
+Launcher fail-closes on dirty tree, image/model mismatch, SM121 capability, and audit manifest SHA.
+
+## Full reproducibility suite (in-repo)
+
 ```bash
-env DSPARK_VLLM_IMAGE=dspark-r0b0tlab:production-v026-b12x-knownfix \
-    DSPARK_QUALIFICATION_MODE=production \
-    MAX_NUM_SEQS=16 MAX_NUM_BATCHED_TOKENS=16384 MTP_NUM_TOKENS=6 \
-    MASTER_ADDR=<head> WORKER_HOST=<worker> \
-    ./run-dspark-dual-gb10.sh
+scripts/run-repro-suite.sh \
+  --base-url http://<head>:8888 \
+  --model deepseek-v4-flash-dspark \
+  --worker-host <worker> \
+  --out /tmp/dspark-repro
 ```
 
-### B) C1 long-context / 300K
+Includes:
+
+1. identity snapshot  
+2. `runtime_gate.py` (both ranks, regular FDO strict)  
+3. math / JSON / stop canaries  
+4. `benchmarks/correctness_test.py` (if present)  
+5. `benchmarks/staggered_bench.py` c16 (if present)  
+6. C1 decode ×5 via `scripts/benchmark_dspark.py`  
+
+## Systems package (r0b0bench ≥ 1.0.0rc2)
+
 ```bash
-env DSPARK_VLLM_IMAGE=dspark-r0b0tlab:production-v026-b12x-knownfix \
-    DSPARK_QUALIFICATION_MODE=c1-300k-knownfix \
-    MAX_NUM_SEQS=1 MAX_NUM_BATCHED_TOKENS=8192 MTP_NUM_TOKENS=6 \
-    MASTER_ADDR=<head> WORKER_HOST=<worker> \
-    ./run-dspark-dual-gb10.sh
+r0b0bench run --profile systems \
+  --base-url http://<head>:8888/v1 \
+  --model deepseek-v4-flash-dspark \
+  --tokenizer /path/to/hf \
+  --output /tmp/r0b0bench-out \
+  --only canary,bfcl_mt,bfcl_ast,latency,concurrency,throughput
 ```
 
-## Verification commands
+Lanes: canary, BFCL-MT, BFCL-AST, **latency** (TTFT/ITL), **concurrency** (C1/2/4/6), **throughput** (decode+prefill), niah.
+
+**NIAH policy:** depths = 25/50/90% of `(max_model_len − 64)` from `/v1/models` (max-context).  
+Prefer production systems **without** niah + long-1m NIAH via:
+
 ```bash
-# short gen
-python3 -c "..."  # DS4_OK canary
-
-# dedicated c1
-python3 scripts/benchmark_dspark.py --base-url http://127.0.0.1:8888 \
-  --model deepseek-v4-flash-dspark --container-name dspark_vllm \
-  --concurrency 1 --repeats 5 --warmup 1 --max-tokens 2048 \
-  --output decode-c1.json
-
-# short suite (production profile)
-python3 benchmarks/correctness_test.py http://127.0.0.1:8888
-python3 benchmarks/staggered_bench.py http://127.0.0.1:8888 16 0.25
-python3 benchmarks/bench_concurrent.py http://127.0.0.1:8888 1,2,4,8,16
-GSM8K_DATA=/path/to/gsm8k/test.jsonl python3 benchmarks/gsm8k_eval.py http://127.0.0.1:8888 50 1 gsm8k.json
-
-# exact 300k (c1 long profile)
-python3 path/to/run_long_request.py  # prompt SHA 61d3262e...
+python3 scripts/run-niah-max-context.py \
+  --base-url http://<head>:8888 \
+  --tokenizer /path/to/tokenizer.json \
+  --timeout-s 43200 \
+  --out /tmp/niah-1m
 ```
+
+90% of 1M needs multi-hour prefill at batched=8192; client timeout must be ≫ 2h (12h default in script).
+
+## Option-2 one-shot
+
+```bash
+scripts/run-option2-pubsuite.sh \
+  --out /tmp/option2 \
+  --head <head> --worker <worker> \
+  --tokenizer /path/to/hf \
+  --r0b0bench-root /path/to/r0b0bench \
+  --bfcl-scripts /path/to/dsv4-bfcl-scripts \
+  --run-niah
+```
+
+Emits `publish/OPTION2_PACK.md` under `--out`.
 
 ## Audit checks
-- Both-rank NCCL map SHA matches pin
-- Logs contain: DSpark, `nvfp4_ds_mla`, B12X, `NET/IB`
-- Logs must not claim active Marlin / emulation
-- FlashInfer AutoTuner "falling back to runner=..." is tuning-bucket noise, not backend fallback
-- Fail-closed JIT monitor remains `error`
 
-## Knownfix overlay highlights (this image)
-1. MHC TileLang warmup calls real NVIDIA kernels
-2. B12X W4A16 fused-MoE remainder-M prewarm
-3. Prefill chunk metadata + SWA prefill metadata de-specialized
-4. DFlash prepare BLOCK_SIZE fixed
-5. Portable sparse MLA accumulate / combine_topk runtime bounds
-6. C1 long profile admits batched tokens 8192
+- Both ranks: identical image ID, model revision, compilation config  
+- Logs: `CUDA_GRAPH_RUNTIME requested=regular resolved=regular`, capture complete, DSpark, `nvfp4_ds_mla`, B12X, NET/IB  
+- No breakable/eager/Marlin/emulation markers on production  
+- JIT monitor `error`  
+- FlashInfer AutoTuner “falling back to runner=…” is bucket noise, not backend fallback  
+
+## Quality honesty
+
+r0b0bench RC quality pillars (QA/IFEval/HumanEval/full GSM8K) may be `NOT_IMPLEMENTED`. Do not claim full core quality completion from systems-only packs.
+
+## Historical baselines
+
+Older breakable/regular numbers (e.g. C1 95.9) are **not** automatic v11 floors. Re-measure on the frozen image before publish.
