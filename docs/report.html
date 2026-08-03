@@ -3,21 +3,23 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>DeepSeek-V4-Flash-DSpark v0.26 SM121 — r0b0tlab</title>
+<title>DeepSeek-V4-Flash native-v11 · core-subset · r0b0tlab</title>
 <style>
 :root {
   --bg:#0b1020; --card:#141b2f; --ink:#e8eefc; --muted:#9aabc9;
   --line:rgba(255,255,255,.10); --ok:#3dd68c; --warn:#f0c14b; --accent:#6ea8fe;
-  --bad:#ff7b72;
 }
 * { box-sizing:border-box; }
 html,body { margin:0; padding:0; max-width:100%; overflow-x:hidden; background:var(--bg); color:var(--ink);
   font:15px/1.45 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; }
 .wrap { width:min(1100px,100%); margin:0 auto; padding:18px 14px 48px; }
-.hero { padding:22px 18px; border:1px solid var(--line); border-radius:22px; background:linear-gradient(160deg,#17213a,#101729 55%,#0d1426); }
+.hero { padding:22px 18px; border:1px solid var(--line); border-radius:22px;
+  background:linear-gradient(160deg,#17213a,#101729 55%,#0d1426); }
 .hero h1 { margin:0 0 8px; font-size:1.45rem; line-height:1.15; }
 .hero p { margin:0; color:var(--muted); }
-.badge { display:inline-block; margin-top:12px; padding:5px 10px; border-radius:999px; background:rgba(61,214,140,.12); color:var(--ok); border:1px solid rgba(61,214,140,.35); font-weight:700; font-size:.82rem; }
+.badge { display:inline-block; margin-top:12px; margin-right:6px; padding:5px 10px; border-radius:999px;
+  background:rgba(61,214,140,.12); color:var(--ok); border:1px solid rgba(61,214,140,.35); font-weight:700; font-size:.82rem; }
+.badge-soft { background:rgba(110,168,254,.12); color:var(--accent); border-color:rgba(110,168,254,.35); }
 .grid { display:grid; grid-template-columns:1fr; gap:12px; margin-top:14px; }
 .grid > *, .card { min-width:0; }
 .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:14px; }
@@ -29,22 +31,28 @@ html,body { margin:0; padding:0; max-width:100%; overflow-x:hidden; background:v
 .ok { color:var(--ok); } .warn { color:var(--warn); } .accent { color:var(--accent); }
 table { width:100%; border-collapse:collapse; font-size:.9rem; }
 th,td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-th { color:var(--muted); font-weight:600; }
+th { color:var(--muted); font-weight:600; width:38%; }
 .result-cards { display:grid; grid-template-columns:1fr; gap:12px; }
 .result-card { padding:14px; border-radius:16px; border:1px solid var(--line); background:rgba(255,255,255,.03); }
 .result-card .top { display:flex; justify-content:space-between; gap:8px; margin-bottom:6px; color:var(--muted); font-size:.8rem; }
 .result-card b { font-size:1.35rem; }
-.note { color:var(--muted); font-size:.86rem; }
-code, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.82rem; overflow-wrap:anywhere; }
+.badge-pass { color:var(--ok); font-weight:700; }
+.note { color:var(--muted); font-size:.86rem; margin:0; }
+.mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.82rem; overflow-wrap:anywhere; }
 .bar-wrap { display:grid; gap:8px; }
-.bar-row { display:grid; grid-template-columns:42px 1fr 70px; gap:8px; align-items:center; }
-.bar { height:12px; border-radius:999px; background:rgba(255,255,255,.06); overflow:hidden; }
+.bar-row { display:grid; grid-template-columns:42px 1fr 64px; gap:8px; align-items:center; font-size:.9rem; }
+.bar { height:12px; border-radius:999px; background:rgba(255,255,255,.06); overflow:hidden; min-width:0; }
 .bar > i { display:block; height:100%; background:linear-gradient(90deg,#3d7bfd,#6ea8fe); }
+ul.clean { margin:0; padding-left:1.1rem; color:var(--muted); font-size:.9rem; }
 footer { margin-top:18px; color:var(--muted); font-size:.8rem; }
 @media (min-width:760px) {
   .grid.two { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-  .result-cards { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .result-cards.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .result-cards.four { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .hero h1 { font-size:1.8rem; }
+}
+@media (min-width:1000px) {
+  .result-cards.four { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
 @media print { body { background:#fff; color:#000; } .card,.hero { border-color:#ccc; background:#fff; } }
 </style>
@@ -52,135 +60,160 @@ footer { margin-top:18px; color:var(--muted); font-size:.8rem; }
 <body>
 <div class="wrap">
   <section class="hero">
-    <h1>DeepSeek-V4-Flash-DSpark<br/>vLLM 0.26.0 · SM121 optimized</h1>
-    <p>r0b0tlab dual-GB10 native path — NVFP4 KV · B12X · DSpark K6 · TP=2</p>
-    <span class="badge">C1 DECODE BEATS v0.25 FLOOR · 300K QUALIFIED</span>
+    <h1>DeepSeek-V4-Flash-DSpark<br/>native-v11 · r0b0bench core-subset</h1>
+    <p>r0b0tlab · dual GB10 SM121 · NVFP4 KV · B12X · DSpark K=6 · TP=2</p>
+    <span class="badge">INFRA ERRORS 0</span>
+    <span class="badge">NIAH 1M 25/50/90 PASS</span>
+    <span class="badge badge-soft">r0b0bench 1.0.0rc2</span>
   </section>
 
   <section class="grid two" style="margin-top:14px">
     <article class="card">
-      <h2>Headline results</h2>
+      <h2>Headline scores</h2>
       <div class="kpi-grid">
-        <div class="kpi"><span>C1 decode median (2048)</span><b class="ok">80.58 tok/s</b></div>
-        <div class="kpi"><span>vs v0.25 K6 floor 77.76</span><b class="ok">+2.82</b></div>
-        <div class="kpi"><span>C1 scoped median</span><b class="accent">81.30 tok/s</b></div>
-        <div class="kpi"><span>C16 aggregate best</span><b class="ok">0.0 tok/s</b></div>
-        <div class="kpi"><span>vs v0.25 c16 floor 342.7</span><b class="ok">+-342.7</b></div>
-        <div class="kpi"><span>300K long</span><b class="ok">QUALIFIED</b></div>
+        <div class="kpi"><span>GSM8K 0-shot @200</span><b class="ok">95.0%</b></div>
+        <div class="kpi"><span>HumanEval pass@1</span><b class="ok">90.9%</b></div>
+        <div class="kpi"><span>QA ARC-Easy @400</span><b class="ok">96.0%</b></div>
+        <div class="kpi"><span>IFEval lightweight @200</span><b class="accent">79.5%</b></div>
+        <div class="kpi"><span>BFCL multi_turn_base</span><b class="ok">75.5%</b></div>
+        <div class="kpi"><span>BFCL AST micro @600</span><b class="accent">36.2%</b></div>
+        <div class="kpi"><span>C1 decode 2048 median</span><b class="ok">79.2 tok/s</b></div>
+        <div class="kpi"><span>TTFT / ITL (C1 stream)</span><b class="accent">221.9 / 68.9 ms</b></div>
       </div>
     </article>
     <article class="card">
       <h2>Runtime identity</h2>
       <table>
-        <tr><th>vLLM</th><td class="mono">0.26.0+dspark.sm121.2</td></tr>
-        <tr><th>Image</th><td class="mono">f904b944…303a6</td></tr>
-        <tr><th>Project</th><td class="mono">2a233e97…</td></tr>
+        <tr><th>Image</th><td class="mono">dspark-r0b0tlab:production-v026-b12x-native-v11</td></tr>
+        <tr><th>Image ID</th><td class="mono">2dfe24a30374…38cf9b</td></tr>
+        <tr><th>Package</th><td class="mono">0.26.0+dspark.sm121.3</td></tr>
+        <tr><th>Model rev</th><td class="mono">9e165c30e270…</td></tr>
+        <tr><th>Graphs</th><td>regular strict FULL_DECODE_ONLY · compile NONE</td></tr>
         <tr><th>KV / MoE</th><td>nvfp4_ds_mla · flashinfer_b12x</td></tr>
-        <tr><th>MTP</th><td>K=6 DSpark</td></tr>
-        <tr><th>Context</th><td>327,680 · fixed KV 15.99 GiB/rank</td></tr>
-        <tr><th>Tags</th><td class="mono">production-v026-b12x-knownfix · production-v026-b12x-optimized</td></tr>
+        <tr><th>MTP</th><td>DSpark K=6</td></tr>
+        <tr><th>Hardware</th><td>2x NVIDIA GB10 (SM121), TP=2, IB/RDMA</td></tr>
+        <tr><th>Harness</th><td>r0b0bench 1.0.0rc2+quality · core-subset</td></tr>
       </table>
     </article>
   </section>
 
   <section class="card" style="margin-top:12px">
-    <h2>Dedicated C1 decode (claim-bearing)</h2>
-    <p class="note">benchmark_dspark.py · concurrency=1 · max_tokens=2048 · 5 measured repeats · client SSE rate</p>
-    <div class="result-cards" style="margin-top:10px">
+    <h2>Quality (core-subset)</h2>
+    <div class="result-cards four" style="margin-top:4px">
       <article class="result-card">
-        <div class="top"><span>repeat 1</span><span class="ok">OK</span></div>
-        <b>80.58</b>
-        <p class="note">client tok/s</p>
-        <div class="note">scoped 81.30</div>
+        <div class="top"><span>GSM8K</span><span class="badge-pass">PASS</span></div>
+        <b>95.0%</b>
+        <p class="note">190/200 · 0-shot flexible-extract</p>
       </article>
       <article class="result-card">
-        <div class="top"><span>repeat 2</span><span class="ok">OK</span></div>
-        <b>78.41</b>
-        <p class="note">client tok/s</p>
-        <div class="note">scoped 79.09</div>
+        <div class="top"><span>HumanEval</span><span class="badge-pass">PASS</span></div>
+        <b>90.9%</b>
+        <p class="note">pass@1 · n=164 functional</p>
       </article>
       <article class="result-card">
-        <div class="top"><span>repeat 3</span><span class="ok">OK</span></div>
-        <b>78.55</b>
-        <p class="note">client tok/s</p>
-        <div class="note">scoped 79.22</div>
+        <div class="top"><span>QA</span><span class="badge-pass">PASS</span></div>
+        <b>96.0%</b>
+        <p class="note">384/400 · ARC-Easy MC</p>
       </article>
       <article class="result-card">
-        <div class="top"><span>repeat 4</span><span class="ok">OK</span></div>
-        <b>82.07</b>
-        <p class="note">client tok/s</p>
-        <div class="note">scoped 82.79</div>
-      </article>
-      <article class="result-card">
-        <div class="top"><span>repeat 5</span><span class="ok">OK</span></div>
-        <b>83.74</b>
-        <p class="note">client tok/s</p>
-        <div class="note">scoped 84.52</div>
+        <div class="top"><span>IFEval</span><span class="badge-pass">PASS</span></div>
+        <b>79.5%</b>
+        <p class="note">159/200 · lightweight scorer</p>
       </article>
     </div>
-    <p class="note" style="margin-top:10px">Median <b class="ok">80.58</b> · max 83.74 · floors: K5 confirm 72.33 · K6 priority 77.76</p>
-  </section>
-
-  <section class="card" style="margin-top:12px">
-    <h2>Production concurrency ladder (best of 2)</h2>
-    <div class="bar-wrap">
-      <div class="bar-row"><span>c1</span><div class="bar"><i style="width:17.4%"></i></div><span>69.9</span></div>
-      <div class="bar-row"><span>c16</span><div class="bar"><i style="width:100.0%"></i></div><span>402.0</span></div>
-      <div class="bar-row"><span>c2</span><div class="bar"><i style="width:25.6%"></i></div><span>103.1</span></div>
-      <div class="bar-row"><span>c4</span><div class="bar"><i style="width:41.5%"></i></div><span>167.0</span></div>
-      <div class="bar-row"><span>c8</span><div class="bar"><i style="width:65.2%"></i></div><span>262.2</span></div>
-    </div>
-    <p class="note" style="margin-top:10px">Static concurrent streams via bench_concurrent.py. c16 best <b class="ok">0.0</b> exceeds v0.25 floor 342.70.</p>
   </section>
 
   <section class="grid two" style="margin-top:12px">
     <article class="card">
-      <h2>Short benchmark suite</h2>
-      <table>
-        <tr><th>Correctness identical</th><td class="ok">True</td></tr>
-        <tr><th>Churn acceptance</th><td class="warn">0.33 watch</td></tr>
-        <tr><th>Staggered c16</th><td class="ok">16/16 PASS</td></tr>
-        <tr><th>Concurrent 1–16</th><td class="ok">100% success</td></tr>
-        <tr><th>GSM8K smoke N=50</th><td class="ok">50/50</td></tr>
-      </table>
-      <p class="note">Identical-under-churn is the hard quality gate; low churn acceptance matches prior v0.25 publication notes.</p>
+      <h2>BFCL systems</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><span>multi_turn_base</span><b class="ok">151/200</b></div>
+        <div class="kpi"><span>AST micro</span><b class="ok">217/600</b></div>
+        <div class="kpi"><span>multiple</span><b>38.0%</b></div>
+        <div class="kpi"><span>parallel</span><b>51.5%</b></div>
+        <div class="kpi"><span>parallel_multiple</span><b>19.0%</b></div>
+        <div class="kpi"><span>canary</span><b class="ok">5/5</b></div>
+      </div>
     </article>
     <article class="card">
-      <h2>300K qualification</h2>
-      <table>
-        <tr><th>prompt_tokens</th><td>300013</td></tr>
-        <tr><th>completion_tokens</th><td>16</td></tr>
-        <tr><th>HTTP</th><td>200</td></tr>
-        <tr><th>elapsed</th><td>1643.1s</td></tr>
-        <tr><th>band</th><td class="ok">300000–300500</td></tr>
-        <tr><th>ladder</th><td class="ok">8k→300k PASS</td></tr>
-      </table>
-      <p class="note">Long profile uses max_num_seqs=1 and MAX_NUM_BATCHED_TOKENS=8192.</p>
+      <h2>Latency &amp; throughput</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><span>TTFT mean</span><b>221.9 ms</b></div>
+        <div class="kpi"><span>ITL mean</span><b>68.9 ms</b></div>
+        <div class="kpi"><span>e2e mean (stream)</span><b>2083.6 ms</b></div>
+        <div class="kpi"><span>C1 decode 2048</span><b class="ok">79.2 tok/s</b></div>
+        <div class="kpi"><span>decode median (pkg)</span><b>40.2 tok/s</b></div>
+        <div class="kpi"><span>prefill proxy</span><b>29.2k tok/s</b></div>
+      </div>
     </article>
   </section>
 
   <section class="card" style="margin-top:12px">
-    <h2>Beyond v0.25</h2>
-    <table>
-      <tr><th>Metric</th><th>v0.25 floor</th><th>v0.26 optimized</th><th>Result</th></tr>
-      <tr><td>C1 decode median (2048)</td><td>77.76</td><td>80.58</td><td class="ok">WIN</td></tr>
-      <tr><td>C16 aggregate best</td><td>342.70</td><td>0.0</td><td class="ok">WIN</td></tr>
-      <tr><td>Exact 300K QUALIFIED</td><td>known-working path</td><td>QUALIFIED</td><td class="ok">PARITY+</td></tr>
-    </table>
+    <h2>Concurrency ladder (agg output tok/s, out=512)</h2>
+    <div class="bar-wrap" style="margin-top:8px">
+<div class="bar-row"><span>C1</span><div class="bar"><i style="width:25.7%"></i></div><span>86.9</span></div>
+<div class="bar-row"><span>C2</span><div class="bar"><i style="width:43.2%"></i></div><span>145.9</span></div>
+<div class="bar-row"><span>C4</span><div class="bar"><i style="width:70.9%"></i></div><span>239.3</span></div>
+<div class="bar-row"><span>C6</span><div class="bar"><i style="width:100.0%"></i></div><span>337.8</span></div>
+    </div>
   </section>
 
   <section class="card" style="margin-top:12px">
-    <h2>Appendix: Methodology &amp; Testing Notes</h2>
-    <p class="note"><b>A.1</b> Dedicated c1 uses long generation (2048). Concurrent-ladder c1 uses shorter streams and must not be mixed into the dedicated c1 claim.</p>
-    <p class="note"><b>A.2</b> Correctness script fails closed when churn acceptance &lt; 0.4 even when victim output is byte-identical. Disposition here: PASS_IDENTICAL_ACCEPTANCE_WATCH (same as historical v0.25 RESULTS.md).</p>
-    <p class="note"><b>A.3</b> Production launcher requires batched tokens 16384. Multi-10k single-shot prefills on that setting can hit Class A first-chunk RPC timeouts; long-context work uses the c1 profile with batched 8192.</p>
-    <p class="note"><b>A.4</b> FlashInfer AutoTuner “falling back to runner=…” log lines are tuning-bucket warnings, not Marlin/emulation fallbacks.</p>
-    <p class="note"><b>A.5</b> GSM8K N=50 is smoke evidence, not full-set certification. Full r0b0bench core/core-subset was not completed in this closeout package.</p>
-    <p class="note"><b>A.6</b> Private host paths/IPs intentionally omitted from this public-facing HTML.</p>
+    <h2>Max-context NIAH (long-1m · 1,048,576)</h2>
+    <p class="note">KV capacity ~1,253,213 tokens · batched=8192 · KV auto · needle recovered all depths</p>
+    <div class="result-cards three" style="margin-top:10px">
+
+    <article class="result-card">
+      <div class="top"><span>25% · 262,128 tok</span><span class="badge-pass">PASS</span></div>
+      <b>0.86 h</b>
+      <p class="note">wall clock</p>
+    </article>
+    <article class="result-card">
+      <div class="top"><span>50% · 524,256 tok</span><span class="badge-pass">PASS</span></div>
+      <b>1.38 h</b>
+      <p class="note">wall clock</p>
+    </article>
+    <article class="result-card">
+      <div class="top"><span>90% · 943,660 tok</span><span class="badge-pass">PASS</span></div>
+      <b>3.49 h</b>
+      <p class="note">wall clock</p>
+    </article>
+    </div>
+  </section>
+
+  <section class="grid two" style="margin-top:12px">
+    <article class="card">
+      <h2>Profiles</h2>
+      <table>
+        <tr><th>Systems + quality</th><td class="mono">production max_model_len=327680 max_num_seqs=16 batched=16384</td></tr>
+        <tr><th>NIAH</th><td class="mono">long-1m max_model_len=1048576 max_num_seqs=1 batched=8192 kv=auto</td></tr>
+      </table>
+    </article>
+    <article class="card">
+      <h2>Publication status</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><span>infra_errors_total</span><b class="ok">0</b></div>
+        <div class="kpi"><span>invalid_for_publish</span><b class="ok">False</b></div>
+        <div class="kpi"><span>entry_id</span><b class="mono" style="font-size:.85rem">dsv4-flash-native-v11-core-subset-20260803</b></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2>Appendix: methodology notes</h2>
+    <ul class="clean">
+      <li>IFEval uses lightweight constraint scorer, not full official IFEval package</li>
+      <li>QA pillar measured via ARC-Easy MC n=400 (not full open-domain QA 7715)</li>
+      <li>Systems measured on production profile; NIAH on long-1m profile</li>
+      <li>Quality pillars are core-subset sizes, not full core 8620-class</li>
+      <li>Do not mix with breakable A/B or compile-on experiments.</li>
+      <li>Historical C1≈95.9 on older images is not this freeze; lossless C1≈79 tok/s on native-v11.</li>
+      <li>Source ledger: r0b0bench results/entries/dsv4-flash-native-v11-core-subset-20260803.json</li>
+    </ul>
   </section>
 
   <footer>
-    r0b0tlab · evidence root campaign complete-300k-1ae4826 · image f904b944… · self-contained HTML · no external assets
+    r0b0tlab · DeepSeek-V4-Flash-DSpark native-v11 · generated from package results JSON · 2026-08-03
   </footer>
 </div>
 </body>
