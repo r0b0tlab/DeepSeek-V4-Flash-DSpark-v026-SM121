@@ -6,6 +6,27 @@ Maintained by [r0b0tlab](https://github.com/r0b0tlab). Not an official DeepSeek 
 
 **Agents:** read [`AGENTS.md`](AGENTS.md) first — it is the ready-to-run contract (optimal configs, gates, NIAH rules, fail-closed policy).
 
+## Latest measured results (core-subset, 2026-08-03)
+
+Full write-up: [`docs/RESULTS_CORE_SUBSET_20260803.md`](docs/RESULTS_CORE_SUBSET_20260803.md)  
+JSON: [`evidence/results/dsv4-flash-native-v11-core-subset-20260803.json`](evidence/results/dsv4-flash-native-v11-core-subset-20260803.json)
+
+| Pillar | Score |
+|--------|------:|
+| BFCL multi_turn_base | **0.755** (151/200) |
+| BFCL AST micro | **0.3617** (217/600) |
+| GSM8K 0-shot @200 | **0.950** |
+| HumanEval pass@1 | **0.909** |
+| QA ARC-Easy @400 | **0.960** |
+| IFEval lightweight @200 | **0.795** |
+| NIAH 1M 25/50/90 | **PASS / PASS / PASS** |
+| C1 decode ~2048 (repro) | **~79 tok/s** |
+| TTFT / ITL (C1 stream) | **~222 ms / ~69 ms** |
+
+infra_errors=0. Disclosures in the results doc (IFEval lightweight; QA=ARC-Easy; subset sizes).
+
+Also registered in the r0b0bench results ledger for cross-model compare.
+
 ## Optimal runtime (frozen v11)
 
 | | Production (default) | Max-context 1M |
