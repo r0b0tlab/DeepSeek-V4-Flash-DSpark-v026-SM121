@@ -28,7 +28,10 @@
       "cudagraph_implementation": "regular",
       "cudagraph_strict": true
     },
-    "speculative": { "method": "dspark", "K": 6 },
+    "speculative": {
+      "method": "dspark",
+      "K": 6
+    },
     "moe_backend": "flashinfer_b12x",
     "kv_cache_dtype": "nvfp4_ds_mla",
     "profiles": {
@@ -38,7 +41,11 @@
         "max_num_batched_tokens": 16384,
         "gpu_memory_utilization": 0.835,
         "kv_cache_memory_bytes": 15998753178,
-        "used_for": ["systems", "quality", "repro_c1"]
+        "used_for": [
+          "systems",
+          "quality",
+          "repro_c1"
+        ]
       },
       "long_1m": {
         "max_model_len": 1048576,
@@ -47,7 +54,9 @@
         "gpu_memory_utilization": 0.88,
         "kv_cache_memory_bytes": "auto",
         "kv_cache_size_tokens_measured": 1253213,
-        "used_for": ["niah_max_context"]
+        "used_for": [
+          "niah_max_context"
+        ]
       }
     }
   },
@@ -86,7 +95,10 @@
       }
     },
     "systems": {
-      "canary": { "status": "PASS", "checks_passed": 5 },
+      "canary": {
+        "status": "PASS",
+        "checks_passed": 5
+      },
       "bfcl_mt_multi_turn_base": {
         "status": "PASS",
         "accuracy": 0.755,
@@ -131,9 +143,24 @@
         "max_model_len": 1048576,
         "kv_cache_size_tokens": 1253213,
         "depths": [
-          { "depth": 262128, "fraction": 0.25, "status": "PASS", "elapsed_s": 3095.7 },
-          { "depth": 524256, "fraction": 0.5, "status": "PASS", "elapsed_s": 4980.7 },
-          { "depth": 943660, "fraction": 0.9, "status": "PASS", "elapsed_s": 12561.9 }
+          {
+            "depth": 262128,
+            "fraction": 0.25,
+            "status": "PASS",
+            "elapsed_s": 3095.7
+          },
+          {
+            "depth": 524256,
+            "fraction": 0.5,
+            "status": "PASS",
+            "elapsed_s": 4980.7
+          },
+          {
+            "depth": 943660,
+            "fraction": 0.9,
+            "status": "PASS",
+            "elapsed_s": 12561.9
+          }
         ]
       }
     }
@@ -146,7 +173,7 @@
     "Systems measured on production profile; NIAH on long-1m profile",
     "Quality pillars are core-subset sizes, not full core 8620-class",
     "Do not mix with breakable A/B or compile-on experiments",
-    "Historical C1≈95.9 on older images is not this freeze; lossless C1≈79 tok/s on native-v11"
+    "Historical C1\u224895.9 on older images is not this freeze; lossless C1\u224879 tok/s on native-v11"
   ],
   "docs": [
     "docs/RESULTS_CORE_SUBSET_20260803.md",
@@ -155,5 +182,5 @@
     "docs/REPRODUCIBILITY.md",
     "docs/NATIVE_V11_FREEZE.md"
   ],
-  "html_report_sha256": "1ccccabc604123623e48be16d48cc662caccb7d709b5a527ef46d6254342914f"
+  "html_report_sha256": "de287b95c5845b8a371c091d60c756085c7900dd89db47b80df16a94cc5a6c16"
 }
