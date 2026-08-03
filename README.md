@@ -9,7 +9,9 @@ Maintained by [r0b0tlab](https://github.com/r0b0tlab). Not an official DeepSeek 
 ## Latest measured results (core-subset, 2026-08-03)
 
 Full write-up: [`docs/RESULTS_CORE_SUBSET_20260803.md`](docs/RESULTS_CORE_SUBSET_20260803.md)  
-JSON: [`evidence/results/dsv4-flash-native-v11-core-subset-20260803.json`](evidence/results/dsv4-flash-native-v11-core-subset-20260803.json)
+Machine metrics: [`evidence/results/dsv4-flash-native-v11-core-subset-20260803.json`](evidence/results/dsv4-flash-native-v11-core-subset-20260803.json)  
+HTML card: [`docs/report.html`](docs/report.html)  
+Claims: [`docs/CLAIMS_NATIVE_V11_20260803.md`](docs/CLAIMS_NATIVE_V11_20260803.md)
 
 | Pillar | Score |
 |--------|------:|

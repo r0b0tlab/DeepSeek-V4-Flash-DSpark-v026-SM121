@@ -1,11 +1,14 @@
 {
   "schema_version": 1,
-  "entry_id": "dsv4-flash-native-v11-core-subset-20260803",
+  "campaign": "native-v11-core-subset-20260803",
+  "brand": "r0b0tlab",
   "recorded_utc": "2026-08-03T12:33:06.067330+00:00",
+  "entry_id": "dsv4-flash-native-v11-core-subset-20260803",
   "model": {
     "id": "deepseek-v4-flash-dspark",
     "display_name": "DeepSeek-V4-Flash DSpark NVFP4 (dual GB10)",
     "family": "deepseek-v4-flash",
+    "hf_repo": "deepseek-ai/DeepSeek-V4-Flash-0731",
     "revision": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
     "quantization": "deepseek_v4_fp8 + nvfp4_ds_mla KV"
   },
@@ -14,18 +17,38 @@
     "image_tag": "dspark-r0b0tlab:production-v026-b12x-native-v11",
     "package": "0.26.0+dspark.sm121.3",
     "integrated_vllm": "fbad93432ebf60c8345397b3032fe03bf5d239cc",
+    "oci_source_revision": "cc6b2be9baa75d227f4f54d45bbbc98fb5b64094",
+    "runtime_audit_manifest_sha256": "f6777b31e8c8977361d629ca99c37a199d3b52b9abc134f1de624eb202f083a9",
     "hardware": "2x NVIDIA GB10 (SM121), TP=2, IB/RDMA",
     "cudagraph": "regular strict FULL_DECODE_ONLY",
     "compile_mode": "NONE",
-    "speculative": {
-      "method": "dspark",
-      "K": 6
+    "compilation_config": {
+      "mode": 0,
+      "cudagraph_mode": "FULL_DECODE_ONLY",
+      "cudagraph_implementation": "regular",
+      "cudagraph_strict": true
     },
+    "speculative": { "method": "dspark", "K": 6 },
     "moe_backend": "flashinfer_b12x",
     "kv_cache_dtype": "nvfp4_ds_mla",
     "profiles": {
-      "systems_quality": "production max_model_len=327680 max_num_seqs=16 batched=16384",
-      "niah": "long-1m max_model_len=1048576 max_num_seqs=1 batched=8192 kv=auto"
+      "production": {
+        "max_model_len": 327680,
+        "max_num_seqs": 16,
+        "max_num_batched_tokens": 16384,
+        "gpu_memory_utilization": 0.835,
+        "kv_cache_memory_bytes": 15998753178,
+        "used_for": ["systems", "quality", "repro_c1"]
+      },
+      "long_1m": {
+        "max_model_len": 1048576,
+        "max_num_seqs": 1,
+        "max_num_batched_tokens": 8192,
+        "gpu_memory_utilization": 0.88,
+        "kv_cache_memory_bytes": "auto",
+        "kv_cache_size_tokens_measured": 1253213,
+        "used_for": ["niah_max_context"]
+      }
     }
   },
   "harness": {
@@ -33,103 +56,86 @@
     "version": "1.0.0rc2+quality",
     "profile": "core-subset"
   },
-  "scores": {
-    "canary": {
-      "status": "PASS",
-      "checks_passed": 5
-    },
-    "bfcl_mt": {
-      "status": "PASS",
-      "accuracy": 0.755,
-      "correct": 151,
-      "total": 200,
-      "category": "multi_turn_base"
-    },
-    "bfcl_ast": {
-      "status": "PASS",
-      "micro_accuracy": 0.3617,
-      "correct": 217,
-      "total": 600,
-      "categories": {
-        "multiple": 0.38,
-        "parallel": 0.515,
-        "parallel_multiple": 0.19
+  "metrics": {
+    "quality": {
+      "gsm8k_0shot_flexible_extract": {
+        "n": 200,
+        "correct": 190,
+        "accuracy": 0.95,
+        "status": "PASS"
+      },
+      "humaneval_pass_at_1": {
+        "n": 164,
+        "pass_at_1": 0.9085365853658537,
+        "status": "PASS"
+      },
+      "qa_arc_easy_mc": {
+        "n": 400,
+        "correct": 384,
+        "accuracy": 0.96,
+        "dataset": "allenai/ai2_arc ARC-Easy test",
+        "status": "PASS"
+      },
+      "ifeval_lightweight": {
+        "n": 200,
+        "correct": 159,
+        "accuracy": 0.795,
+        "method": "lightweight_constraint_scorer",
+        "status": "PASS",
+        "note": "not full official IFEval package"
       }
     },
-    "latency": {
-      "status": "PASS",
-      "ttft_ms_mean": 221.8835612584371,
-      "itl_ms_mean": 68.94667228711856,
-      "e2el_ms_mean": 2083.6076527484693
-    },
-    "concurrency": {
-      "status": "PASS",
-      "output_tokens": 512,
-      "ladder_aggregate_tok_s": {
-        "1": 86.93117930952073,
-        "2": 145.8886755804706,
-        "4": 239.31122478331417,
-        "6": 337.7606196168383
-      }
-    },
-    "throughput": {
-      "status": "PASS",
-      "decode_median_client_tok_s": 40.16379738754383,
-      "prefill_median_prompt_tok_s_proxy": 29203.665904568712,
-      "c1_decode_2048_median_tok_s_repro": 79.19
-    },
-    "qa": {
-      "status": "PASS",
-      "accuracy": 0.96,
-      "correct": 384,
-      "n": 400,
-      "dataset": "ARC-Easy test MC"
-    },
-    "ifeval": {
-      "status": "PASS",
-      "accuracy": 0.795,
-      "correct": 159,
-      "n": 200,
-      "method": "lightweight_constraint_scorer",
-      "note": "not full official IFEval package"
-    },
-    "humaneval": {
-      "status": "PASS",
-      "pass@1": 0.9085365853658537,
-      "n": 164
-    },
-    "gsm8k": {
-      "status": "PASS",
-      "accuracy": 0.95,
-      "correct": 190,
-      "n": 200,
-      "method": "0-shot flexible-extract"
-    },
-    "niah": {
-      "status": "PASS",
-      "policy": "25/50/90% of (max_model_len-64)",
-      "max_model_len": 1048576,
-      "kv_cache_size_tokens": 1253213,
-      "depths": [
-        {
-          "depth": 262128,
-          "fraction": 0.25,
-          "status": "PASS",
-          "elapsed_s": 3095.7
-        },
-        {
-          "depth": 524256,
-          "fraction": 0.5,
-          "status": "PASS",
-          "elapsed_s": 4980.7
-        },
-        {
-          "depth": 943660,
-          "fraction": 0.9,
-          "status": "PASS",
-          "elapsed_s": 12561.9
+    "systems": {
+      "canary": { "status": "PASS", "checks_passed": 5 },
+      "bfcl_mt_multi_turn_base": {
+        "status": "PASS",
+        "accuracy": 0.755,
+        "correct": 151,
+        "total": 200
+      },
+      "bfcl_ast_micro": {
+        "status": "PASS",
+        "micro_accuracy": 0.3617,
+        "correct": 217,
+        "total": 600,
+        "categories": {
+          "multiple": 0.38,
+          "parallel": 0.515,
+          "parallel_multiple": 0.19
         }
-      ]
+      },
+      "latency_c1_stream": {
+        "status": "PASS",
+        "ttft_ms_mean": 221.8835612584371,
+        "itl_ms_mean": 68.94667228711856,
+        "e2el_ms_mean": 2083.6076527484693
+      },
+      "concurrency_ladder_out512": {
+        "status": "PASS",
+        "aggregate_output_tok_s": {
+          "c1": 86.93117930952073,
+          "c2": 145.8886755804706,
+          "c4": 239.31122478331417,
+          "c6": 337.7606196168383
+        }
+      },
+      "throughput": {
+        "status": "PASS",
+        "package_decode_median_client_tok_s": 40.16379738754383,
+        "prefill_median_prompt_tok_s_proxy": 29203.665904568712,
+        "c1_decode_2048_median_tok_s_repro": 79.19
+      },
+      "niah_max_context_1m": {
+        "status": "PASS",
+        "policy": "25/50/90% of (max_model_len-64)",
+        "max_model_len": 1048576,
+        "kv_cache_size_tokens": 1253213,
+        "depths": [
+          { "depth": 262128, "fraction": 0.25, "status": "PASS", "elapsed_s": 3095.7 },
+          { "depth": 524256, "fraction": 0.5, "status": "PASS", "elapsed_s": 4980.7 },
+          { "depth": 943660, "fraction": 0.9, "status": "PASS", "elapsed_s": 12561.9 }
+        ]
+      }
     }
   },
   "infra_errors_total": 0,
@@ -138,11 +144,16 @@
     "IFEval uses lightweight constraint scorer, not full official IFEval package",
     "QA pillar measured via ARC-Easy MC n=400 (not full open-domain QA 7715)",
     "Systems measured on production profile; NIAH on long-1m profile",
-    "Quality pillars are core-subset sizes, not full core 8620-class"
+    "Quality pillars are core-subset sizes, not full core 8620-class",
+    "Do not mix with breakable A/B or compile-on experiments",
+    "Historical C1≈95.9 on older images is not this freeze; lossless C1≈79 tok/s on native-v11"
   ],
-  "artifact_roots_private": [
-    "artifacts/dspark-v026/core-subset-full-20260803T000000Z",
-    "artifacts/dspark-v026/option2-pubsuite-20260803T000000Z",
-    "artifacts/dspark-v026/native-v11-repro-r0b0bench-20260802T000000Z/niah-1m-rerun-b32768"
-  ]
+  "docs": [
+    "docs/RESULTS_CORE_SUBSET_20260803.md",
+    "docs/CLAIMS_NATIVE_V11_20260803.md",
+    "docs/report.html",
+    "docs/REPRODUCIBILITY.md",
+    "docs/NATIVE_V11_FREEZE.md"
+  ],
+  "html_report_sha256": "1ccccabc604123623e48be16d48cc662caccb7d709b5a527ef46d6254342914f"
 }
