@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "published_utc": "2026-08-03T18:20:00Z",
+  "repository": "r0b0tlab/DeepSeek-V4-Flash-DSpark-v026-SM121",
+  "local_image_id": "sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b",
+  "local_tag": "dspark-r0b0tlab:production-v026-b12x-native-v11",
+  "registry_manifest_digest": "sha256:ef852781efd6278cb3d908a4298874fb8b34fe84f0e1a03181ed415ec233a9d4",
+  "config_digest_matches_image_id": true,
+  "rebuild": false,
+  "method": "docker tag by exact image ID + docker push (no rebuild)",
+  "packages": [
+    {
+      "name": "deepseek-v4-flash-dspark-v026-sm121",
+      "registry": "ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121",
+      "visibility": "public",
+      "anonymous_pull_verified": true,
+      "tags": [
+        "v0.26.0-sm121-native-v11",
+        "production-v026-b12x-native-v11",
+        "native-v11",
+        "sha-2dfe24a30374"
+      ],
+      "html_url": "https://github.com/orgs/r0b0tlab/packages/container/package/deepseek-v4-flash-dspark-v026-sm121",
+      "note": "Shared package name; native-v11 tags added alongside historical optimized tags. Prefer native-v11 tags for this freeze."
+    },
+    {
+      "name": "deepseek-v4-flash-dspark-v026-sm121-runtime",
+      "registry": "ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121-runtime",
+      "visibility": "private_at_create",
+      "linked_repository": "r0b0tlab/DeepSeek-V4-Flash-DSpark-v026-SM121",
+      "tags": [
+        "v0.26.0-sm121-native-v11",
+        "production-v026-b12x-native-v11",
+        "native-v11",
+        "latest"
+      ],
+      "html_url": "https://github.com/orgs/r0b0tlab/packages/container/package/deepseek-v4-flash-dspark-v026-sm121-runtime",
+      "note": "Created to attach package metadata to this repository. Same manifest digest as public package. Flip visibility to public in GHCR settings if anonymous pulls via this name are required."
+    }
+  ],
+  "oci_labels": {
+    "org.opencontainers.image.source": "https://github.com/r0b0tlab/DeepSeek-V4-Flash-DSpark-v026-SM121",
+    "io.r0b0tlab.vllm.package.version": "0.26.0+dspark.sm121.3",
+    "io.r0b0tlab.vllm.integrated.commit": "fbad93432ebf60c8345397b3032fe03bf5d239cc",
+    "io.r0b0tlab.model.revision": "9e165c30e2704aec5d9d593cce3eebd58bbef1cb",
+    "io.r0b0tlab.cudagraph.production": "regular"
+  },
+  "pull_examples": {
+    "public_immutable": "docker pull ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121:v0.26.0-sm121-native-v11",
+    "public_digest": "docker pull ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121@sha256:ef852781efd6278cb3d908a4298874fb8b34fe84f0e1a03181ed415ec233a9d4"
+  },
+  "historical_optimized_not_this_freeze": {
+    "tag": "v0.26.0-sm121-optimized",
+    "image_id": "sha256:f904b9445aa407420b26f70ee5c2075c7d04ef0fdd38a728b20985ee331303a6",
+    "registry_digest": "sha256:269a1c6ac581f4fb2fe13110d2468159c3ca65c07ffb09b4080549673f625841"
+  }
+}

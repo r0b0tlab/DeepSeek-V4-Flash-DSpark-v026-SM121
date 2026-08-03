@@ -29,6 +29,25 @@ infra_errors=0. Disclosures in the results doc (IFEval lightweight; QA=ARC-Easy;
 
 Also registered in the r0b0bench results ledger for cross-model compare.
 
+## Container (GHCR)
+
+Exact native-v11 image used for the scores above (no rebuild — retagged by image ID):
+
+```bash
+docker pull ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121:v0.26.0-sm121-native-v11
+# image ID must be:
+# sha256:2dfe24a303743722046c55bf2cf3ef9c9e6a40a008f73be16f9aa5c2ca38cf9b
+```
+
+| | |
+|--|--|
+| Public package | [`ghcr.io/r0b0tlab/deepseek-v4-flash-dspark-v026-sm121`](https://github.com/orgs/r0b0tlab/packages/container/package/deepseek-v4-flash-dspark-v026-sm121) |
+| Immutable tag | `v0.26.0-sm121-native-v11` |
+| Registry digest | `sha256:ef852781efd6278cb3d908a4298874fb8b34fe84f0e1a03181ed415ec233a9d4` |
+| Repo-linked alias | [`…/deepseek-v4-flash-dspark-v026-sm121-runtime`](https://github.com/orgs/r0b0tlab/packages/container/package/deepseek-v4-flash-dspark-v026-sm121-runtime) (same digest) |
+
+Details: [`CONTAINER.md`](CONTAINER.md) · publish record: [`evidence/container-publish-native-v11.json`](evidence/container-publish-native-v11.json)
+
 ## Optimal runtime (frozen v11)
 
 | | Production (default) | Max-context 1M |
